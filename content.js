@@ -38,28 +38,18 @@ function detectFlip() {
 // tree also holds variations, so a plain ".node" sweep would splice those into the game. This is the
 // last import fallback: guest games have no public archive and the /callback/live/game/{id} endpoint
 // answers 404 for them, but the page itself always shows the moves.
-// The selectors are heuristic and may change — hence fallback only.
+// We only ever read `.node.main-line-ply` — never the bare `.node` fallback, because it matches
+// variation nodes too and would splice side lines into the game, producing a different (but legal)
+// PGN. A selector that returns nodes but no readable tokens means the markup changed.
 function readMoveListText() {
-  const selectors = [
-    ".node.main-line-ply",          // live game move list (current markup)
-    "[data-ply] .node-highlight-content", // older markup
-    ".main-line-row .node",         // alternative row layout
-    ".move-list-component .node",   // component layout
-    "wc-simple-move-list .node",    // web-component layout
-    ".node",                        // absolute last resort (may include variations)
-  ];
-  for (const sel of selectors) {
-    const nodes = document.querySelectorAll(sel);
-    if (nodes.length >= 1) {
-      const tokens = [];
-      nodes.forEach((n) => {
-        const t = (n.textContent || "").trim();
-        if (t) tokens.push(t);
-      });
-      if (tokens.length >= 2) return tokens.join(" ");
-    }
-  }
-  return null;
+  const nodes = document.querySelectorAll(".node.main-line-ply");
+  if (!nodes.length) return null;
+  const tokens = [];
+  nodes.forEach((n) => {
+    const t = (n.textContent || "").trim();
+    if (t) tokens.push(t);
+  });
+  return tokens.length ? tokens.join(" ") : null;
 }
 
 // The result the page states for the game ("1-0" / "0-1" / "1/2-1/2"), or "" while it is still
