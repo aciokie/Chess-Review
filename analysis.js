@@ -2081,7 +2081,9 @@ function phaseModernStats(side, state = S) {
     if (i > 1 && prevWasBlunder(i - 1, state) && isPunishGrade(cls)) buckets.punish.push([a, 1]);
     if (i > 1 && prevWasError(i - 1, state)) buckets.bounceBack.push([a, 1]);
     // Only-move: engine's first choice was 1+ pawn clearer than its second, and we played best.
-    const best = state.bests && state.bests[i];
+    // The played move at ply i goes from positions[i-1] to positions[i], so the engine's best
+    // for that ply is bests[i-1] (best move out of positions[i-1]), matching annotationPair(i).
+    const best = state.bests && state.bests[i - 1];
     const lines = best && best.lines;
     const top = lines && lines.find(l => l.multipv === 1);
     const second = lines && lines.find(l => l.multipv === 2);
