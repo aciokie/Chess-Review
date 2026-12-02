@@ -205,14 +205,11 @@ async function loadTabGamePayload(tab, username, signal, { remember = true } = {
   if (!game || !game.pgn) {
     // Guest games have no public archive and the callback endpoint refuses them, so the page the user
     // is looking at is the only source left: its move list (SAN) and result. The content script reads
-    // them; lib/page-moves.js validates the moves and rebuilds the PGN. getGameInfo carries movetext
-    // and result, but they may not be populated yet on a just-finished page, so re-read the DOM once.
-    let pageInfo = info;
-    if (!(pageInfo?.movetext || pageInfo?.result)) {
-      const domMoves = await getDomMovesFromTab(tab.id);
-      dbg("dom moves re-read", { gameId, domMoves: domMoves ? domMoves.slice(0, 80) : null });
-      if (domMoves) pageInfo = { ...info, movetext: domMoves };
-    }
+    // them via getGameInfo, but always re-read the DOM here too — the page may have changed since
+    // getGameInfo ran, and getGameInfo's readMoveListText() may have used different selectors.
+    const domMoves = await getDomMovesFromTab(tab.id);
+    dbg("dom moves re-read", { gameId, domMoves: domMoves ? domMoves.slice(0, 80) : null });
+    const pageInfo = domMoves ? { ...info, movetext: domMoves } : info;
     dbg("page info for page-moves fallback", { gameId, movetext: pageInfo?.movetext, result: pageInfo?.result, usernames: pageInfo?.usernames });
     const fromPage = gameFromPageMoves(pageInfo, gameId);
     dbg("page-moves fallback", { gameId, ok: !!fromPage });

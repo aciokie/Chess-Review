@@ -35,21 +35,31 @@ function detectFlip() {
 
 // Best-effort: the game's moves in SAN order, read from the page's own move list. Chess.com renders
 // the main line as `.node.main-line-ply` nodes whose text is the SAN ("Nf3", "exd5", "O-O"); the same
-// tree also holds variations, so a plain ".node" sweep would splice those into the game. This is the
-// last import fallback: guest games have no public archive and the /callback/live/game/{id} endpoint
-// answers 404 for them, but the page itself always shows the moves.
-// We only ever read `.node.main-line-ply` — never the bare `.node` fallback, because it matches
-// variation nodes too and would splice side lines into the game, producing a different (but legal)
-// PGN. A selector that returns nodes but no readable tokens means the markup changed.
+// tree also holds variations, so a plain ".node" sweep would splice those into the game. On finished
+// game pages Chess.com may render the move list under different markup, so we try a few selectors.
+// We never read bare `.node` — it matches variation nodes too and would splice side lines into the
+// game, producing a different (but legal) PGN.
 function readMoveListText() {
-  const nodes = document.querySelectorAll(".node.main-line-ply");
-  if (!nodes.length) return null;
-  const tokens = [];
-  nodes.forEach((n) => {
-    const t = (n.textContent || "").trim();
-    if (t) tokens.push(t);
-  });
-  return tokens.length ? tokens.join(" ") : null;
+  const selectors = [
+    ".node.main-line-ply",          // live game move list (current markup)
+    ".main-line-ply",               // without .node class (finished-game markup)
+    "[data-ply] .node-highlight-content", // older markup
+    ".main-line-row .white-move, .main-line-row .black-move", // specific move nodes
+    "wc-simple-move-list .node",    // web-component layout
+    ".move-list-component .node",   // component layout
+  ];
+  const SAN_TOKEN_RE = /^(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?$/;
+  for (const sel of selectors) {
+    const nodes = document.querySelectorAll(sel);
+    if (!nodes.length) continue;
+    const tokens = [];
+    nodes.forEach((n) => {
+      const t = (n.textContent || "").trim();
+      if (t && SAN_TOKEN_RE.test(t)) tokens.push(t);
+    });
+    if (tokens.length >= 2) return tokens.join(" ");
+  }
+  return null;
 }
 
 // The result the page states for the game ("1-0" / "0-1" / "1/2-1/2"), or "" while it is still
