@@ -30,6 +30,11 @@ The bottom player only counts when the page rendered it. URL hints (`?flip=`, `?
 `/black`) and pasted links describe a perspective, not who is viewing, so they never establish
 identity.
 
+**Archive imports are not identity evidence.** Library Import marks its payloads `meta.imported`,
+sets `playerKnown: false`, leaves `myName` empty and uses `flip` only to orient the board to the
+selected archive account. The import never changes the tracked username or contributes to learned
+player history. The game's real PGN player names remain available for Library/Progress filtering.
+
 **Identity and orientation are independent.** The page's flip hint (or a `?flip=` link) decides
 which way up the board is drawn; the resolved identity decides whose accuracy, categories and
 saved review it is. `analysis.js` keeps them apart: `S.flipped` follows the hint while `S.meSide`

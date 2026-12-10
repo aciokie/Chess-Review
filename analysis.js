@@ -27,6 +27,8 @@ import { compareEngines, scoreText, isComparableBuild } from "./lib/engine-compa
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns } from "./lib/panel-designs.js";
 import { UI_SETUPS } from "./lib/ui-setups.js";
 import { BUTTON_PREVIEW_VERSION } from "./lib/button-preview.js";
+import { createLibraryImport } from "./lib/library-import.js";
+import { trimLibrary } from "./lib/library-capacity.js";
 
 // Development-only diagnostics for game identity / cache routing. Silent in production; enable by
 // opening the page with ?debug (analysis.html?debug#<job>) or setting globalThis.CHESS_REVIEW_DEBUG.
@@ -746,7 +748,7 @@ function setFx(ev, field, val) {
   const fx = { ...(S.settings.soundFx || {}) };
   fx[ev] = { ...fxConfig(ev), [field]: val };
   S.settings.soundFx = fx;
-  browserAPI.storage.local.set({ settings: S.settings });
+  browserAPI.storage.local.set({ settings: settingsForStorage() });
 }
 // Resolve an event's chosen sound to a packaged URL (null when the event is switched off).
 function fxUrl(ev) {
@@ -2322,6 +2324,8 @@ function buildUI() {
   const libCount = el("span", { class: "count", id: "libCount" }, "0");
   const libControls = el("div", { class: "lib-controls", id: "libControls" });
   const libList = el("div", { class: "lib-list", id: "libList" });
+  libraryImport?.destroy();
+  libraryImport = createLibraryImport({el, doc: document, storage: browserAPI.storage.local, hooks: libraryImportHooks});
   const libRail = el("aside", { class: "library-rail", id: "libraryRail" },
     el("div", { class: "lib-tab" }, icon("library"), el("span", { class: "lib-tab-txt" }, "Library")),
     el("div", { class: "lib-panel" },
@@ -2343,8 +2347,8 @@ function buildUI() {
             if (btn) { btn.disabled = false; btn.textContent = "⟳ Rescan"; }
             renderLibrary();
           }
-        } }, "⟳ Rescan"), libCount),
-      libControls, libList),
+        } }, "⟳ Rescan"), libraryImport.button, libCount),
+      libraryImport.panel, libControls, libList),
   );
   // Close any open dropdown when clicking elsewhere (a settings category menu also hides its
   // top-layer popover, or it would stay floating over the page).
@@ -2603,7 +2607,7 @@ function setLayoutGridSize(value) {
   S.settings.layoutGridSize = Number(value);
   S.settings.layoutGridSize = layoutGridSize();
   renderReorgBanner();
-  return browserAPI.storage.local.set({ settings: S.settings });
+  return browserAPI.storage.local.set({ settings: settingsForStorage() });
 }
 function makeMovable(mod, handle, grips, key) {
   // One gesture engine for both kinds: it freezes the boxes when the drag begins and re-applies the
@@ -2829,7 +2833,7 @@ async function applyPanelLayout(data) {
   applyLayoutMode();
   saveLayout();
   // An imported arrangement is a custom choice; a premade setup no longer describes this interface.
-  if (S.settings.uiSetup !== "custom") { S.settings.uiSetup = "custom"; browserAPI.storage.local.set({ settings: S.settings }); }
+  if (S.settings.uiSetup !== "custom") { S.settings.uiSetup = "custom"; browserAPI.storage.local.set({ settings: settingsForStorage() }); }
   if (UI.settings && !UI.settings.hidden) renderSettings();
   toast("Panel layout imported.");
   return true;
@@ -4454,7 +4458,7 @@ async function loadCoach(id) {
 // new voice — a seamless mid-game hand-off (no jump, no reset of where you are in the game).
 async function setCoach(id) {
   S.settings.coach = id;
-  await browserAPI.storage.local.set({ settings: S.settings });
+  await browserAPI.storage.local.set({ settings: settingsForStorage() });
   // The avatar always reflects the chosen coach; the reply bank is only loaded when special replies are on.
   S.coach = S.settings.coachPlain ? null : await loadCoach(id);
   _ipSig = null;                                   // force a fresh pick + re-type in the new voice
@@ -4467,7 +4471,7 @@ async function setCoach(id) {
 // reactions) stay; only the narration switches between the coach's own voice and neutral plain lines.
 async function setCoachPlain(plain) {
   S.settings.coachPlain = plain;
-  await browserAPI.storage.local.set({ settings: S.settings });
+  await browserAPI.storage.local.set({ settings: settingsForStorage() });
   S.coach = plain ? null : await loadCoach(S.settings.coach);
   _ipSig = null;                                   // re-pick + re-type in the new voice
   if (S.practice) S.practice.coachTyped = false;
@@ -5092,7 +5096,7 @@ function setCategoryName(cls, value) {
   if (!name || name === QUALITY[cls].name) delete names[cls];
   else names[cls] = name;
   S.settings.categoryNames = names;
-  browserAPI.storage.local.set({ settings: S.settings });
+  browserAPI.storage.local.set({ settings: settingsForStorage() });
   hideQTip(); hideBoardBadgeTip();
   _movesSig = null; _ipSig = null;
   if (S.practice) { S.practice.coachLine = null; S.practice.coachTyped = false; }
@@ -6516,7 +6520,7 @@ function slider(label, key, min, max, step, opts = {}) {
         const v = +e.target.value;
         out.textContent = fmt(v);
         S.settings[key] = v;
-        browserAPI.storage.local.set({ settings: S.settings });
+        browserAPI.storage.local.set({ settings: settingsForStorage() });
         opts.onChange?.(v);
       },
     }),
@@ -6545,7 +6549,7 @@ function openAccentColorPicker(anchor) {
   const picker = buildColorPicker(S.settings.accentCustom || DEFAULT_SETTINGS.accentCustom,
     (hex) => { S.settings.accentCustom = hex; anchor.style.background = hex; applySettings(); },
     (hex) => { S.settings.accentCustom = hex; anchor.style.background = hex;
-      browserAPI.storage.local.set({ settings: S.settings }); },
+      browserAPI.storage.local.set({ settings: settingsForStorage() }); },
   );
   const pop = el("div", { class: "board-cpick" },
     el("div", { class: "cpick-title" }, "Custom accent"), picker.el);
@@ -6559,7 +6563,7 @@ function openAccentColorPicker(anchor) {
     document.removeEventListener("pointerdown", onDown);
     document.removeEventListener("keydown", onKey);
     pop.remove(); _accentPickCleanup = null;
-    browserAPI.storage.local.set({ settings: S.settings });
+    browserAPI.storage.local.set({ settings: settingsForStorage() });
   };
   setTimeout(() => document.addEventListener("pointerdown", onDown), 0);
   document.addEventListener("keydown", onKey);
@@ -6662,7 +6666,7 @@ function openArrowColorPicker(anchor) {
     anchor.style.background = hex;
     refreshArrows();
   };
-  const save = () => browserAPI.storage.local.set({ settings: S.settings });
+  const save = () => browserAPI.storage.local.set({ settings: settingsForStorage() });
   const picker = buildColorPicker(S.settings.bestArrowColor || ARROW_COLOR, update, save);
   const pop = el("div", { class: "board-cpick", role: "dialog", "aria-label": "Best-move arrow color" },
     el("div", { class: "cpick-title" }, "Best-move arrow"), picker.el);
@@ -6703,7 +6707,7 @@ function openBoardColorPicker(anchor) {
   };
   const picker = buildColorPicker(S.settings[target],
     (hex) => { S.settings[target] = hex; applySettings(); paint(); },         // live
-    (hex) => { S.settings[target] = hex; browserAPI.storage.local.set({ settings: S.settings }); }, // commit
+    (hex) => { S.settings[target] = hex; browserAPI.storage.local.set({ settings: settingsForStorage() }); }, // commit
   );
   const setActive = (key, btn) => {
     target = key;
@@ -6767,7 +6771,8 @@ function engineSlider(label, key, min, max, step, opts = {}) {
         const v = +e.target.value;
         out.textContent = fmt(v);
         S.settings[key] = v;
-        browserAPI.storage.local.set({ settings: S.settings });
+        if (key === "engineDepth" && _importDepthOriginal != null) _importDepthOriginal = v;
+        browserAPI.storage.local.set({ settings: settingsForStorage() });
         // Worker count affects throughput, never scores. Keep a completed review intact; a live
         // batch still restarts below so its worker pool can adopt the new size.
         if (key === "engineWorkers" && !S.analyzing) return;
@@ -6794,7 +6799,7 @@ function clsSlider(label, key, min, max, step, opts = {}) {
         const v = +e.target.value;
         out.textContent = fmt(v);
         S.settings[key] = v;
-        browserAPI.storage.local.set({ settings: S.settings });
+        browserAPI.storage.local.set({ settings: settingsForStorage() });
         applyClassificationChange();
       },
     }),
@@ -6817,9 +6822,10 @@ function applyClassificationChange() {
 // Reset every Engine-tab setting to its default and re-run the analysis.
 async function resetEngineSettings() {
   for (const k of ENGINE_SETTING_KEYS) S.settings[k] = DEFAULT_SETTINGS[k];
+  if (_importDepthOriginal != null) _importDepthOriginal = DEFAULT_SETTINGS.engineDepth;
   S.engineFallbackBuild = null;
   S.activeEngineBuild = null;
-  await browserAPI.storage.local.set({ settings: S.settings });
+  await browserAPI.storage.local.set({ settings: settingsForStorage() });
   resetLiveEngine();
   invalidateVariationEvals();
   if (S.helperEngine) { try { S.helperEngine.terminate(); } catch {} S.helperEngine = null; }
@@ -6839,7 +6845,7 @@ const VISUAL_SETTING_KEYS = [
 ];
 function resetSettingKeys(keys) {
   for (const key of keys) S.settings[key] = structuredClone(DEFAULT_SETTINGS[key]);
-  return browserAPI.storage.local.set({ settings: S.settings });
+  return browserAPI.storage.local.set({ settings: settingsForStorage() });
 }
 function resetArrowSettings() {
   closeArrowColorPicker();
@@ -6938,7 +6944,7 @@ function setDesignSetting(setting, value) {
   if (!design) return;
   S.settings[setting] = design.versions.some((version) => version.id === value) ? value : design.default;
   markUiSetupCustom();
-  browserAPI.storage.local.set({ settings: S.settings });
+  browserAPI.storage.local.set({ settings: settingsForStorage() });
   // Repaint just the panel the choice belongs to (plus the canvas, where the panel's size changes).
   if (setting === "graphDesign") renderGraph();
   if (setting === "movesDesign") renderMoves();
@@ -6954,7 +6960,7 @@ function applyUiSetup(id) {
   if (!setup) return;
   S.settings.uiSetup = id;
   if (setup.designs) Object.assign(S.settings, setup.designs);
-  browserAPI.storage.local.set({ settings: S.settings });
+  browserAPI.storage.local.set({ settings: settingsForStorage() });
   UI.engineRenderKey = null;
   renderGraph(); renderMoves(); renderEngineCurrent(); renderEvalBar();
   applySettings();
@@ -7630,7 +7636,7 @@ function openCredits() {
 }
 async function setSetting(key, value) {
   S.settings[key] = value;
-  await browserAPI.storage.local.set({ settings: S.settings });
+  await browserAPI.storage.local.set({ settings: settingsForStorage() });
   applySettings();
   if (key === "pieceStyle") buildBoard();
   if (key === "mlStyle" || key === "badgeStyle") renderMoves();
@@ -7645,7 +7651,7 @@ async function setSetting(key, value) {
 // evidence the other mode reads (or while a review is still running); otherwise it just re-scores.
 async function setRatingMode(value) {
   S.settings.ratingMode = value;
-  await browserAPI.storage.local.set({ settings: S.settings });
+  await browserAPI.storage.local.set({ settings: settingsForStorage() });
   const reanalyze = !S.meta?.explore
     && (S.analyzing || (reviewUsesPublicScoring() && !publicEvidenceUsable(S.bests)));
   if (reanalyze) scheduleReanalyze();
@@ -7685,7 +7691,7 @@ async function toggleComparisonBuild(build) {
   S.engineComparison = null;
   S.engineComparisonIdx = null;
   comparisonCache.clear();
-  await browserAPI.storage.local.set({ settings: S.settings });
+  await browserAPI.storage.local.set({ settings: settingsForStorage() });
   renderEngineCurrent();
   requestEngineComparison();
   if (UI.settings && !UI.settings.hidden) renderSettings();
@@ -7693,12 +7699,16 @@ async function toggleComparisonBuild(build) {
 async function setEngineSetting(key, value) {
   const keyBefore = analysisSettingsKey();
   S.settings[key] = value;
+  // Imported analysis may temporarily use a selected depth. An explicit Engine-tab depth change
+  // becomes the new user preference; unrelated setting writes must preserve the saved depth.
+  if (key === "engineDepth" && _importDepthOriginal != null) _importDepthOriginal = value;
   // The scores of a finished review (or one still running on the same fixed protocol) are unaffected
   // when the settings key is unchanged, so keep its results and the build label instead of restarting.
   const sameScores = keyBefore === analysisSettingsKey() && key !== "enginePath"
     && (!S.analyzing || (S.evalEngines || []).every(e => isSf19Build(e?.buildKey)));
   if (!sameScores) { S.engineFallbackBuild = null; S.activeEngineBuild = null; }
-  await browserAPI.storage.local.set({ settings: S.settings });
+  const settingsToPersist = _importDepthOriginal == null ? S.settings : {...S.settings, engineDepth: _importDepthOriginal};
+  await browserAPI.storage.local.set({ settings: settingsToPersist });
   resetLiveEngine();
   invalidateVariationEvals();
   // The helper engine (threat preview / practice judging) must also be rebuilt with the new
@@ -7800,7 +7810,7 @@ function uploadBackground() {
     rd.onload = async () => {
       S.settings.bgCustom = String(rd.result);
       S.settings.bg = "custom";
-      await browserAPI.storage.local.set({ settings: S.settings });
+      await browserAPI.storage.local.set({ settings: settingsForStorage() });
       applySettings();
       if (UI.settings && !UI.settings.hidden) renderSettings();
     };
@@ -8214,13 +8224,33 @@ function canRestoreAnalysis(saved) {
    helper, which holds a single Web Lock across the whole read → mutate → write, and re-reads the
    latest persisted list inside the lock instead of trusting S.library. */
 const LIBRARY_LOCK = "chess-review-library";
-const LIBRARY_MAX = 1000;                // keep the newest N games (raised from 300; unlimitedStorage is granted)
+const LIBRARY_MAX = 1000;                // retain the fork's larger local library cap
 let _libraryWriteQueue = Promise.resolve(); // fallback for environments without navigator.locks
 // Storage is user-editable, and a half-written backup can leave a null or a bare value in the list.
 // One bad entry used to throw inside the library render and take the whole review with it - including
 // the sidebar you would repair it from - so every read is filtered here first.
 const cleanLibrary = (value) => (Array.isArray(value) ? value : [])
   .filter((rec) => rec && typeof rec === "object" && typeof rec.id === "string" && rec.id);
+let libraryImport = null;
+function setLibraryOpen(open) {
+  const rail = document.getElementById("libraryRail");
+  if (rail) rail.classList.toggle("import-pinned", !!open);
+}
+const libraryImportHooks = {
+  settings: () => S.settings,
+  workers: () => engineWorkerCount(S.settings.engineWorkers),
+  library: () => S.library,
+  openGame: payload => applyGame(payload),
+  progress: () => ({pgn: S.pgn, completed: S.completed, total: S.total, analyzing: S.analyzing,
+    error: S.analysisError, complete: !S.blank && !S.analysisError && completeAnalysis(S, S.total + 1)}),
+  savedId: () => currentGameId(),
+  current: () => S.blank || !S.pgn ? null : {pgn: S.pgn, meta: {...S.meta}},
+  openSaved: id => { const rec = S.library.find(game => game.id === id); return rec ? openLibraryGame(rec) : null; },
+  restore: game => applyGame(game).catch(() => closeReviewGame()),
+  closeGame: () => closeReviewGame(),
+  setOpen: open => setLibraryOpen(open),
+  now: () => Date.now(),
+};
 function updateLibrary(update, analysisWrites = {}) {
   const commit = async () => {
     const stored = await browserAPI.storage.local.get("library");
@@ -8229,9 +8259,8 @@ function updateLibrary(update, analysisWrites = {}) {
     // list this tab already has instead of wiping storage.
     const current = cleanLibrary(Array.isArray(stored.library) ? stored.library : S.library);
     const next = update(current);
-    // Cap the list; drop the analysis blobs of any games that fall off the end.
-    const dropped = next.slice(LIBRARY_MAX);
-    const library = next.slice(0, LIBRARY_MAX);
+    // Keep the fork's 1000-game library size, but never evict favorites to make room.
+    const {library, dropped} = trimLibrary(next, LIBRARY_MAX);
     // The heavy analysis (evals + engine lines) is stored under its own key so the library list
     // stays light, and so re-opening a saved game can render instantly WITHOUT re-analyzing.
     await browserAPI.storage.local.set({ ...analysisWrites, library });
@@ -8337,7 +8366,7 @@ function saveToLibrary() {
     // board). When this review knows which account it is seated for - the launch's myName, else the
     // stored handle - name that seat after the account, so the record still belongs to that account on
     // the Progress page instead of reading as a stranger's game. The opponent keeps the placeholder.
-    const account = String(S.meta?.myName || S.username || "").trim();
+    const account = S.meta?.imported ? "" : String(S.meta?.myName || S.username || "").trim();
     const savedName = (side) => {
       const name = S.players[side].name;
       const placeholder = side === "w" ? "white" : "black";
@@ -8709,8 +8738,15 @@ function flushProgress(gen) {
   _progScheduled = false; _progLast = Date.now();
   if (gen !== S.batchGen) return;
   computeDerived();
-  if (!S.analysisMode) { paintBoard(); renderEvalBar(); renderBestArrow(); renderEngineCurrent(); }
-  renderControls(); renderReview(); renderStats(); renderGraph(); renderMoves();
+  const follow = S.analysisMode || S.practice ? null : libraryImport?.follow(S.idx, S.progress) ?? null;
+  if (follow != null && follow !== S.idx) {
+    go(follow);
+    renderBestArrow(); renderStats();
+  } else {
+    if (!S.analysisMode) { paintBoard(); renderEvalBar(); renderBestArrow(); renderEngineCurrent(); }
+    renderControls(); renderReview(); renderStats(); renderGraph(); renderMoves();
+  }
+  if (follow != null) libraryImport.followed(S.idx);
 }
 function requestProgress(gen) {
   if (_progScheduled) return;
@@ -8719,6 +8755,7 @@ function requestProgress(gen) {
 }
 async function startAnalysis() {
   if (S.meta?.explore) { await requestLiveEval(); return; }
+  const runPgn = S.pgn, runStarted = performance.now();
   stopPanelPrecalculation();   // a new batch owns the CPU; warming resumes when the review finishes
   const gen = ++S.batchGen;
   // The identity this batch belongs to. Every result is validated against it before it can touch
@@ -8763,6 +8800,8 @@ async function startAnalysis() {
       ? failed.reason.message : "the engine could not be started in this browser.";
     S.verdict = "Engine unavailable — couldn't start Stockfish in this browser.";
     flushProgress(gen);
+    libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError});
+    restoreImportDepth();
     return;
   }
   // A failed allocation in one worker need not prevent the others reviewing the game: finish
@@ -8911,6 +8950,8 @@ async function startAnalysis() {
     renderReview();
     renderStats();
     if (!S.analysisMode) renderEngineCurrent();
+    libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError});
+    restoreImportDepth();
     return;
   }
   if (!stillCurrent()) return;            // a newer analysis (or a different game) took over
@@ -8930,7 +8971,10 @@ async function startAnalysis() {
   renderStats();
   if (!S.analysisMode) renderEngineCurrent();
   dbg("analysis completed for", batchGameId);
-  saveToLibrary();   // the game is fully analyzed → keep it in the user's library
+  const saved = saveToLibrary();   // the game is fully analyzed → keep it in the user's library
+  restoreImportDepth(); // import depth is job-scoped and never changes the saved Engine setting
+  libraryImport?.analysisDone({pgn: runPgn, positions: S.total, ms: performance.now() - runStarted,
+    workers: engines.length, settings: {...scoringSettings, enginePath: reviewBuild}, saved});
   // The foreground pool is gone; the single warm-up worker can fill the extra panel lines (and any
   // annotation the key-move pass left undecided) in the background now.
   schedulePanelPrecalculation();
@@ -9047,7 +9091,25 @@ function clampPly(value, total) {
    Loads a game's data into the already-built UI and renders it. Used both for the first load
    and for switching to another library game in place — no page reload, so there's no black flash
    between games; only the panels' data and the board orientation change. */
+let _importDepthOriginal = null;
+function settingsForStorage() {
+  const settings = {...S.settings};
+  if (_importDepthOriginal != null) settings.engineDepth = _importDepthOriginal;
+  return settings;
+}
+function restoreImportDepth() {
+  if (_importDepthOriginal == null) return;
+  S.settings.engineDepth = _importDepthOriginal;
+  _importDepthOriginal = null;
+}
 async function applyGame(payload) {
+  libraryImport?.gameReset();
+  restoreImportDepth();
+  const requestedImportDepth = Number(payload.meta?.importDepth);
+  if (payload.meta?.imported && Number.isInteger(requestedImportDepth) && requestedImportDepth >= 8 && requestedImportDepth <= 22) {
+    _importDepthOriginal = S.settings.engineDepth;
+    S.settings.engineDepth = requestedImportDepth;
+  }
   const isExplore = payload.meta?.explore === true;
 
   // Tear down anything tied to the previous game.
@@ -9300,7 +9362,7 @@ async function resetLegacyZoom() {
       if (Object.hasOwn(S.settings, key)) { delete S.settings[key]; conceptsRemoved = true; }
     }
     if (visualAssetsMigrated || designsMigrated || conceptsRemoved || S.settings.enginePath !== store.settings?.enginePath) {
-      await browserAPI.storage.local.set({ settings: S.settings });
+      await browserAPI.storage.local.set({ settings: settingsForStorage() });
     }
     delete S.settings.wrongSound; // older selectable mistake cues were removed
     { const lm = { prikker: "dots", hop: "bounce", "bølge": "wave" }; if (lm[S.settings.loaderStyle]) S.settings.loaderStyle = lm[S.settings.loaderStyle]; } // migrate renamed loader keys
@@ -9317,7 +9379,7 @@ async function resetLegacyZoom() {
         S.settings.coach = "old_soviet"; S.settings.coachPlain = true;
       }
       S.settings.coachDefaulted = true;
-      browserAPI.storage.local.set({ settings: S.settings });
+      browserAPI.storage.local.set({ settings: settingsForStorage() });
     }
     // The avatar always reflects the chosen coach; the reply bank loads only when special replies are on.
     S.coach = S.settings.coachPlain ? null : await loadCoach(S.settings.coach);
@@ -9326,16 +9388,16 @@ async function resetLegacyZoom() {
     if (!S.settings.depthBumped) {
       if ((store.settings?.engineDepth ?? 12) <= 12) S.settings.engineDepth = Math.max(S.settings.engineDepth, 16);
       S.settings.depthBumped = true;
-      browserAPI.storage.local.set({ settings: S.settings });
+      browserAPI.storage.local.set({ settings: settingsForStorage() });
     }
     // The 5-line option was removed — clamp any stored value to the new max.
-    if (S.settings.engineLines > ENGINE_MAX_LINES) { S.settings.engineLines = ENGINE_MAX_LINES; browserAPI.storage.local.set({ settings: S.settings }); }
+    if (S.settings.engineLines > ENGINE_MAX_LINES) { S.settings.engineLines = ENGINE_MAX_LINES; browserAPI.storage.local.set({ settings: settingsForStorage() }); }
     // MultiPV 1 is the analysis-batch default (fast + tracks the reference values as well as mpv2, per
     // tools/dataset/compare-mpv.mjs). Undo the brief mpv2 experiment for anyone it bumped.
     if (S.settings.mpv2Calibrated) {
       if (S.settings.classifyLines === 2) S.settings.classifyLines = 1;
       delete S.settings.mpv2Calibrated;
-      browserAPI.storage.local.set({ settings: S.settings });
+      browserAPI.storage.local.set({ settings: settingsForStorage() });
     }
     // Use the saved layout if it matches the current version; otherwise the new default.
     const useStored = store.layoutVersion === LAYOUT_VERSION && store.layout;
@@ -9351,7 +9413,7 @@ async function resetLegacyZoom() {
     // the single history guess above, and it must settle BEFORE buildUI() so applyGame() still runs
     // with no await between it and buildUI() (see below). A payload that already carries an
     // explicit identity (a share link, a saved review) keeps it, exactly as inferUsername() does.
-    const platformGame = payload.meta?.myName == null && payload.meta?.playerKnown == null ? historyGame(payload) : null;
+    const platformGame = !payload.meta?.imported && payload.meta?.myName == null && payload.meta?.playerKnown == null ? historyGame(payload) : null;
     if (platformGame) {
       const identity = await identityForGame(browserAPI.storage.local, {
         site: platformGame.site,

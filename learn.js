@@ -1,5 +1,6 @@
 import { browserAPI } from "./browser-compat.js";
 import { LearningWorkspace } from "./lib/learning/workspace.js";
+import { createLearningAnalysisEngine } from "./lib/learning/engine.js";
 
 const root = document.querySelector("#root > .app");
 const BOARD_THEMES = {
@@ -91,9 +92,10 @@ async function start() {
       url,
       settings: () => settings,
       book: () => bookData.epd || {},
+      createAnalysisEngine: () => createLearningAnalysisEngine(settings),
       returnLabel: 'Close Learn', onClose: leaveLearn,
-      // Sound remains governed by the user's existing preference. Standalone
-      // learning has no review board audio bus, so optional review cues are no-ops.
+      // Standalone Learn does not share the review page's event-sound bus. Keep
+      // optional review cues silent rather than changing or bypassing sound settings.
       onPuzzleWrong: () => {}, onPuzzleMove: () => {}, onPuzzlePremove: () => {},
       onOpeningMove: () => {}, onFreeMove: () => {}, onPuzzleSuccess: () => {},
     });

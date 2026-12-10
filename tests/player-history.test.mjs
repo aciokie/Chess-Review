@@ -38,6 +38,7 @@ test('library ownership labels are ignored, and arbitrary PGN origins do not ide
   assert.equal(inferredPlayer({library},'chesscom'),'Owner');
   assert.equal(historyGame({pgn:'[Site "https://example.test/chess.com"]\n[White "Owner"]\n[Black "Friend"]\n\n1. e4 e5'}),null);
   assert.equal(historyGame(game(1,'Anonymous','Friend')),null);
+  assert.equal(historyGame({...game(2),meta:{...game(2).meta,imported:true}}),null,'imported archives are not identity evidence');
 });
 
 test('pasted PGN and active-tab imports of the same game share one identity',()=>{

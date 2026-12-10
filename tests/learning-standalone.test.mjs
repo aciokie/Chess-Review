@@ -62,6 +62,35 @@ test('learning writes stay in learning:v1 and leave review records, settings and
   assert.equal(storage.values['learning:v1'].lessons.development.status, 'in progress');
 });
 
+test('a completed puzzle can open display-only analysis with its own engine adapter', async t => {
+  const dom = new JSDOM('<div id="root"><div class="app"></div></div>', {pretendToBeVisual: true});
+  const storage = memoryStorage({});
+  const calls = [];
+  const puzzle = {id: 'analysis-fixture', fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    solution: ['e2e4'], rating: 1200, themes: ['opening'], source: {url: 'https://lichess.org/training/fixture'}};
+  const learn = workspace(storage, dom.window.document);
+  learn.createAnalysisEngine = async () => ({
+    dead: false,
+    async analyse(fen, depth, lines, history) { calls.push({fen, depth, lines, history}); return {score: {cp: 120}, bestmove: 'e2e4'}; },
+    cancelPending() {}, stop() {}, terminate() { this.dead = true; },
+  });
+  t.after(() => dom.window.close());
+  await learn.open();
+  learn.puzzles = [puzzle];
+  await learn.startPuzzleSelection([puzzle]);
+  await learn.submitPuzzle('e2e4');
+  assert.equal(learn.feedback.status, 'completed');
+  learn.startPuzzleAnalysis();
+  await learn.analysisRequest;
+  assert.deepEqual(calls.map(call => [call.depth, call.lines]), [[16, 1]]);
+  assert.equal(calls[0].fen, puzzle.fen, 'free analysis starts from the original puzzle position');
+  assert.equal(learn.puzzleAnalysis.score.cp, 120, 'the engine result is oriented to White');
+  assert.equal(learn.puzzleAnalysis.best, 'e2e4');
+  const engine = learn.analysisEngine;
+  await learn.close();
+  assert.equal(engine.dead, true, 'closing Learn releases its analysis engine');
+});
+
 test('Learn leaves the actual review practice session and #explore route intact', async t => {
   const a = app(t, {url: 'https://extension.test/analysis.html#explore'});
   const S = loadGame(a, '1. e4 e5');

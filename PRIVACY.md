@@ -28,6 +28,9 @@ service by the extension.** Sharing a game is an explicit user action described 
   Lichess APIs** (for example to retrieve the PGN of the game by its id, or the
   games of the username you provide). These requests go directly from your
   browser to those chess platforms — the same services you are already using.
+- **Library Import** is an explicit action that fetches a selected range of public games for the
+  username and site you choose. Those games are then reviewed locally with Stockfish; the import
+  depth, range and per-site usernames are stored only on your device.
 - The content scripts read game identifiers, public player information, board
   orientation and available moves from Chess.com/Lichess pages to support
   review controls and game detection. This page access is separate from API requests.
@@ -39,7 +42,7 @@ service by the extension.** Sharing a game is an explicit user action described 
 The extension stores the following **locally on your device only**, using the
 browser's `chrome.storage.local`:
 
-- Your preferences (board/piece theme, chosen coach, engine settings).
+- Your preferences (board/piece theme, chosen coach, engine settings), plus local Library Import range/depth, the usernames you selected for those imports, and per-engine review-speed measurements used only for local time estimates.
 - The chess username you enter or that is detected from the page, used to seat
   you on the correct side of the board.
 - The username you are signed in with on Chess.com or Lichess, read from those

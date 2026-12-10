@@ -50,11 +50,15 @@ rating. No account, no server, no manual PGN copying.
   settings, handle, layout and account history to a JSON file, then import it later or on
   another PC — either merged (games matched by id, the newer copy wins) or as a replacement.
   The large per-game analysis caches are not included; they rebuild when a game is reopened.
+- **Import a range of historical games into your Library** from the review sidebar. The importer
+  counts unseen finished games first, estimates the time, and lets you choose a depth without
+  changing your Engine preference. Favorites are kept; the oldest unstarred reviews make room if needed.
 - **Learn with Chess Review** (open it from the popup) includes 50,000 offline Lichess puzzles,
   23 authored lessons, and 36 opening courses with 220 annotated variations. It also includes
-  adaptive puzzle practice, Time Attack, Knockout, ratings and local progress. Puzzle content is
-  bundled, so solving and studying it does not contact Lichess or another puzzle service. This is
-  separate from **Practice your mistakes**, which replays errors in a reviewed game.
+  adaptive puzzle practice, Time Attack, Knockout, ratings, local progress and free engine analysis
+  after a solve. Puzzle content is bundled, so solving and studying it does not contact Lichess or
+  another puzzle service. This is separate from **Practice your mistakes**, which replays errors in
+  a reviewed game.
 - **Stockfish 18 NNUE is the default**; **Stockfish 19 Full** is the strongest bundled
   build and **Stockfish 19 Lite** a compact alternative. All three are bundled locally
   and selectable in Settings → Engine.
@@ -73,6 +77,8 @@ rating. No account, no server, no manual PGN copying.
 
 No game open? Open the popup and type any **Lichess or Chess.com username** under **Recent games**
 — it pulls that account's public games (from the official APIs) 30 at a time, newest first, with a "Load more games" button at the bottom until the account has no more; click one to review it. Each row shows the result, players, date, time control, move count and opening.
+
+To add a batch of those games to your local Library, open any review and select **Import** in the Library sidebar. Choose the username, range and depth; imported games are reviewed one by one, while your saved Engine depth and tracked account identity remain unchanged.
 
 For older games you don't have open, paste a game URL or PGN into the popup. Your username is
 detected automatically from the board; if it can't be found, enter it once in the popup and it's
