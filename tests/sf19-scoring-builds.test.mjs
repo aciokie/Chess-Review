@@ -31,9 +31,12 @@ for (const build of SF19_BUILDS) {
   test(`${build} runs the depth-22 exact protocol and records the SF19 evidence`, async () => {
     const {engine, calls, options} = recordingEngine(build, 'Stockfish 19');
     const root = await analyseCalibratedPosition(engine, {fen: START, history: {initialFen: START, moves: []}, played: 'a2a3',
-      calibration, settings: {enginePath: build, engineDepth: 16, engineHash: 16, engineSkill: 12, classifyLines: 3}});
+      calibration, settings: {enginePath: build, engineDepth: 16, engineHash: 16, engineSkill: 12, classifyLines: 3, engineLines: 3}});
     // The scored search is an exact depth-22 search with no node cap, whatever the old sliders say.
     assert.deepEqual(calls[0].config.budget, {kind: 'depth', value: SF19_DEPTH});
+    // ...and it is ONE line: the published method records MultiPV 1, and widening it moves line 1's
+    // depth-22 score. A panel line count must never reach this search.
+    assert.equal(calls[0].lines, 1, 'the scored search stays MultiPV 1');
     assert.equal(calls[0].config.cold, true); assert.equal(calls[0].config.requireExact, true);
     assert.equal(calls[1].config.searchMove, 'a2a3');
     assert.equal(options[0].Hash, 32); assert.equal(options[0]['Skill Level'], 20); assert.equal(options[0].UCI_ShowWDL, true);

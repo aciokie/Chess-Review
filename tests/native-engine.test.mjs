@@ -781,6 +781,12 @@ test('a review scored by the fallback is not reused after the native engine is i
   assert.equal(a.call('canRestoreAnalysis', saved('nnue')), false);
   // Scored by the build the user has selected: still reused, so nothing re-runs needlessly.
   assert.equal(a.call('canRestoreAnalysis', saved('native19')), true);
+  // A review saved while the scoring search was briefly widened to MultiPV > 1 is not the depth-22
+  // evidence the public models were fitted on: line 1's score shifts at the same nominal depth, so
+  // reopening it would show numbers the model never saw.
+  const widened = saved('native19');
+  widened.bests[0] = { ...widened.bests[0], lines: [{ multipv: 1, score: { cp: 20 } }, { multipv: 2, score: { cp: 10 } }] };
+  assert.equal(a.call('canRestoreAnalysis', widened), false);
   // An unknown build is never trusted.
   assert.equal(a.call('canRestoreAnalysis', saved('mystery')), false);
   // A save from before engineBuild was recorded keeps working: it still carries the calibration its

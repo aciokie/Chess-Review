@@ -8166,6 +8166,11 @@ function analysisSettingsKey() {
 // with a mix of scoring methods.
 function publicEvidenceUsable(bests) {
   if (!scoringEvidenceComplete(bests, S.total, PUBLIC_CALIB)) return false;
+  // The scored search is pinned to MultiPV 1 (the published method records it, and line 1's depth-22
+  // score shifts when the search is widened). A review saved while the scoring search was briefly
+  // widened is not the evidence the models were fitted on — re-analyse it instead of reusing it.
+  const roots = bests.slice(0, S.total);
+  if (roots.some(root => isSf19Build(root?.calibration?.build) && Array.isArray(root?.lines) && root.lines.length > 1)) return false;
   if (!needsMovesOnlyEvidence()) return true;
   const engine = isSf19Build(bests[0]?.calibration?.build) ? "sf19" : "sf18";
   const wanted = PUBLIC_CALIB.movesOnly?.[engine]?.candidateVersion;
