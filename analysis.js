@@ -16,6 +16,7 @@ import { analyseCalibratedPosition } from "./lib/calibrated-search.js";
 import { isSf19Build, SF19_DEPTH } from "./lib/scoring-builds.js";
 import { moveGrade } from "./lib/move-grades.js";
 import { gameStatistics } from "./lib/game-statistics.js";
+import { detectMotifs, MOTIF_TYPES } from "./lib/tactical-motifs.js";
 import { rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY } from "./lib/player-history.js";
 import { identityForGame } from "./lib/identity.js";
 import { libraryFlip } from "./lib/library-seat.js";
@@ -896,6 +897,7 @@ const S = {
   pgn: "", headers: {}, meta: {},
   positions: [], clocks: [], evals: [], bests: [],
   classif: [], accMove: [], moveGrades: [], _sacCache: [], _forcedCache: [],
+  motifs: [], // per-ply tactical motifs (display-only, never scoring evidence)
   players: { w: {}, b: {} }, meSide: "w",
   // acc = displayed (category-based) accuracy; accElo = win%-based accuracy that feeds the Elo estimate.
   acc: { w: null, b: null }, accElo: { w: null, b: null }, counts: { w: {}, b: {} },
@@ -1888,6 +1890,7 @@ function classifyLine(state) {
   const wpDrop = new Array(N + 1).fill(null); // expected-points drop per ply
   const isTop = new Array(N + 1).fill(false);
   const bookAt = new Array(N + 1).fill(false);
+  state.motifs = new Array(N + 1).fill(null);
 
   // True book detection: a move is "book" if the position it leads to is in the opening book
   // (data/book.json). Alongside, the deepest named theory position gives the opening name.
@@ -1930,6 +1933,14 @@ function classifyLine(state) {
     const criticalLoss = top && runnerUp ? Math.max(0, annotationPoints(top.score, i, state) - annotationPoints(runnerUp.score, i, state)) : null;
     state.moveGrades[i] = moveGrade(state.classif[i], wpDrop[i], CALIB?.clsWp, criticalLoss);
     if (state.classif[i] === "book") state.bookCount++;
+  }
+  // Tactical motifs: detect forks, pins, skewers, discovered attacks, hanging
+  // pieces, sacrifices, etc. for each position. Display-only — never scoring evidence.
+  for (let i = 1; i <= N; i++) {
+    try {
+      const chess = new Chess(state.positions[i - 1].fen);
+      state.motifs[i] = detectMotifs(chess, state.positions[i].from, state.positions[i].to, state.positions[i].color);
+    } catch { state.motifs[i] = []; }
   }
   // Opening name: prefer the book's clean name over the chess.com header's ECOUrl slug.
   state.opening = bookOpening || state.openingHeader;
