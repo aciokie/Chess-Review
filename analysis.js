@@ -8042,7 +8042,7 @@ function renderPracticeHint() {
 function judgePass(solvePos, userUci, fenAfter) {
   const best = S.bests[solvePos];
   if (!best || !best.lines || !best.lines.length) return true;        // no data → be lenient
-  if ((best.bestmove || "").slice(0, 4) === userUci.slice(0, 4)) return true; // the top move
+  if (best.bestmove === userUci) return true; // the complete top move, including promotion
   const mover = sideToMove(S.positions[solvePos].fen);
   const term = terminalScore(fenAfter);                               // checkmate/stalemate?
   if (term && moverWin(term, mover) >= 99) return true;               // forcing mate is always best
