@@ -23,6 +23,7 @@ import { libraryFlip } from "./lib/library-seat.js";
 import { fullHdReferenceLayout, panelScale } from "./lib/full-hd-layout.js";
 import { panelGroupBounds, scalePanelGroup, movePanelGroup } from "./lib/panel-layout.js";
 import { createAccuracyNavigation } from "./lib/accuracy-navigation.js";
+import { explainMove, explanationPv } from "./lib/move-explanation.js";
 import { compareEngines, scoreText, isComparableBuild } from "./lib/engine-comparison.js";
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns, migrateModernAccuracyDesign } from "./lib/panel-designs.js";
 import { UI_SETUPS } from "./lib/ui-setups.js";
@@ -410,7 +411,7 @@ const DEFAULT_SETTINGS = {
   // Commentary coach (data/coaches/<id>.json) — drives the animated avatar that's shown.
   // coachPlain toggles only the reply VOICE: false = the coach's special phrasing,
   // true = neutral "plain" commentary (the coach still appears and reacts on the board).
-  coach: "old_soviet", coachPlain: true,
+  coach: "old_soviet", coachPlain: true, engineExplanations: false,
   // Start with Honeywood (persisted as "maple") and bundled Cburnett pieces.
   boardTheme: "maple", pieceStyle: "image", sound: true,
   // Board frame: a decorative bezel drawn around the playing area (Visual - Board / Pieces).
@@ -4923,6 +4924,21 @@ function renderReview() {
   panel.append(renderMoveComment());
   UI.review.replaceChildren(panel);
 }
+// Explain only evidence already stored for the move: never start a search or alter review scoring.
+function playedMoveExplanation(ply) {
+  if (!Number.isInteger(ply) || ply < 1 || !S.positions[ply - 1] || !S.positions[ply]) return null;
+  try {
+    return explainMove({
+      beforeFen: S.positions[ply - 1].fen,
+      afterFen: S.positions[ply].fen,
+      category: S.classif[ply],
+      earlierFens: S.positions.slice(Math.max(0, ply - 13), ply - 1).map(position => position.fen),
+      viewerSide: S.playerKnown === true ? S.meSide : null,
+      beforeScore: S.evals[ply - 1], afterScore: S.evals[ply],
+      beforePv: explanationPv(S.bests[ply - 1]), afterPv: explanationPv(S.bests[ply]),
+    });
+  } catch { return null; }
+}
 // Commentary for the move on the mainline at S.idx.
 function renderMoveComment() {
   const body = el("div", { class: "ip-body" });
@@ -4972,6 +4988,14 @@ function renderMoveComment() {
   const txt = el("div", { class: "ip-text" });
   body.append(txt);
   if (fresh) { coachReactPly(S.idx); typeWrite(txt, _ipText); } else txt.textContent = _ipText;
+  if (S.settings.engineExplanations && !S.practice && !S.analysisMode && !S.analyzing) {
+    const explanation = playedMoveExplanation(S.idx);
+    if (explanation?.summary) body.append(el("details", { class: "ip-engine-explanation", "aria-label": "Engine explanation" },
+      el("summary", { class: "ip-engine-explanation-label", title: "Expand engine explanation" },
+        el("span", {}, "Engine"), el("span", { class: "ip-engine-explanation-teaser" }, explanation.summary)),
+      el("p", { class: "ip-engine-explanation-summary" }, explanation.summary),
+      explanation.detail ? el("p", { class: "ip-engine-explanation-detail" }, explanation.detail) : null));
+  }
   return body;
 }
 // Practice coaching: what to do, attempt count, and a Hint button after 3 failed tries.
@@ -6896,7 +6920,7 @@ async function resetVisualSettings() {
 }
 // Review & Coach: the commentary and the character. The reset reloads the coach bank, so the default
 // personality comes back with its own voice settings.
-const REVIEW_SETTING_KEYS = ["coach", "coachPlain", "insightFont"];
+const REVIEW_SETTING_KEYS = ["coach", "coachPlain", "insightFont", "engineExplanations"];
 async function resetReviewSettings() {
   await resetSettingKeys(REVIEW_SETTING_KEYS);
   S.coach = null;
@@ -6920,6 +6944,8 @@ function reviewSettings() {
       ),
     ),
     section("Insights",
+      toggleRow("Engine explanations", "engineExplanations", setSetting,
+        "Use the saved engine lines to explain tactical consequences and better moves. It runs no extra search and never changes accuracy or rating."),
       slider("Text size", "insightFont", 11, 25, 1, {
         fmt: (v) => v + " px",
         onChange: (v) => document.documentElement.style.setProperty("--ip-font", v + "px"),
@@ -7671,7 +7697,8 @@ async function setSetting(key, value) {
   if (key === "evalView" || key === "graphStyle" || key === "graphDesign" || key === "barStyle") { renderEvalBar(); renderGraph(); }
   if (key === "bestArrow") renderBestArrow();
   if (key === "showThreat") renderThreatArrow();
-  if (key === "loaderStyle") { renderReview(); renderStats(); }
+  if (key === "engineExplanations" || key === "loaderStyle") renderReview();
+  if (key === "loaderStyle") renderStats();
   if (UI.settings && !UI.settings.hidden) renderSettings();
 }
 // Engine setting: save, discard the live engine (new build/options), and re-analyze.

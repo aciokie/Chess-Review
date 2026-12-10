@@ -25,16 +25,16 @@ The upstream Learn workspace is a separate page/state store; it must not take ov
 | Exact promotion identity in review mistake practice | Fork-side correctness fix in `653d8e75` | A queen promotion can no longer pass when the stored answer promotes to another piece. |
 | Preserve completed review when Workers changes | Ported/adapted in `2ebba85d` | The finished review remains while the selected worker count is saved. |
 | Bulk import of a chosen range of historical games into the Library | Ported in `df4eb250` | Uses the fork's recent-game pager, counts before review, deduplicates, previews time/capacity with fork-specific SF19 WASM/native priors and separate fast-estimate keys, preserves all favorites and the fork's 1,000-game cap, and runs each game through the normal protected save path. Import depth is job-scoped; imported games do not claim identity or enter player-history inference. The pinned sidebar stays visible until dismissed. Packaged-browser import smoke is passing. |
-| Performance-band Accuracy overview | Ported in the current slice | Adds the upstream band-colored overall accuracy and estimated rating to the fork's detailed phase report while retaining its Opening/Middlegame/Endgame rows. Modern users migrate once; Original and prior phase choices remain available. The bands are display-only, with no scoring or evidence changes. |
+| Performance-band Accuracy overview | Ported in `d406deb7` | Adds the upstream band-colored overall accuracy and estimated rating to the fork's detailed phase report while retaining its Opening/Middlegame/Endgame rows. Modern users migrate once; Original and prior phase choices remain available. The bands are display-only, with no scoring or evidence changes. |
+| Engine explanations in Insights | Ported in the current slice | Optional `Engine explanations` setting adds a rule-based explanation from stored PV/eval evidence, alongside—not instead of—the fork's coach commentary. It starts no search, never alters accuracy/rating, and stays hidden during review mistake practice and unplayed Explore variations. |
 
 ## Remaining maintained upstream candidates
 
-1. **Engine explanations in Insights** — explain tactical consequences/candidate moves using actual engine evidence and the viewer's side. Integrate with existing coach/threat UI; validate claims, mates, books and perspective. Do not replace mistake practice.
-2. **Chess960 support** — currently refused by the fork. Keep variant legality/PGN/engine capability separate from standard calibrated scoring; do not report standard SF19 rating evidence for Chess960.
-3. **Advanced decision/clock insights** — extend existing `lib/game-statistics.js` only where they add measured, inspectable signal; missing clocks or incomplete evidence must not fabricate claims.
-4. **Player Profile / shareable game-history story** — a large independent product surface. Reuse and preserve the fork's account-scoped Progress, identity and privacy guarantees; avoid cross-account leakage.
-5. **Localization framework and translations** — real user-facing capability, but a broad port across the fork's divergent UI. Migrate strings in tested slices; require complete fallback and coverage before shipping a language.
-6. **Remaining Learn refinements** — review all current maintained learning/puzzle improvements against the ported workspace. Keep source attribution, offline operation, difficulty/answer validation, local progress and package size intact.
+1. **Chess960 support** — currently refused by the fork. Keep variant legality/PGN/engine capability separate from standard calibrated scoring; do not report standard SF19 rating evidence for Chess960.
+2. **Advanced decision/clock insights** — extend existing `lib/game-statistics.js` only where they add measured, inspectable signal; missing clocks or incomplete evidence must not fabricate claims.
+3. **Player Profile / shareable game-history story** — a large independent product surface. Reuse and preserve the fork's account-scoped Progress, identity and privacy guarantees; avoid cross-account leakage.
+4. **Localization framework and translations** — real user-facing capability, but a broad port across the fork's divergent UI. Migrate strings in tested slices; require complete fallback and coverage before shipping a language.
+5. **Remaining Learn refinements** — review all current maintained learning/puzzle improvements against the ported workspace. Keep source attribution, offline operation, difficulty/answer validation, local progress and package size intact.
 
 ## Not a port target by default
 

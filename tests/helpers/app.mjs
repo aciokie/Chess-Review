@@ -23,6 +23,7 @@ import { BUTTON_PREVIEW_VERSION } from '../../lib/button-preview.js';
 import { isComparableBuild, scoreText } from '../../lib/engine-comparison.js';
 import { createLibraryImport } from '../../lib/library-import.js';
 import { trimLibrary } from '../../lib/library-capacity.js';
+import { explainMove, explanationPv } from '../../lib/move-explanation.js';
 
 // Execute the real application in a DOM, stubbing only browser/engine boundaries.
 // Automatic startup and imports are omitted; production needs no test exports.
@@ -60,7 +61,7 @@ export function app(t, { url = 'https://extension.test/analysis.html#explore', h
     rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY, identityForGame, libraryFlip,
     fullHdReferenceLayout, panelScale, panelGroupBounds, scalePanelGroup, movePanelGroup, createAccuracyNavigation,
     PANEL_DESIGNS, panelDesign, normalizePanelDesigns, UI_SETUPS, BUTTON_PREVIEW_VERSION,
-    isComparableBuild, scoreText, createLibraryImport, trimLibrary,
+    isComparableBuild, scoreText, createLibraryImport, trimLibrary, explainMove, explanationPv,
     Engine: class { constructor() { throw Error('Unexpected real engine'); } },
     fetch: async () => { throw Error('Unexpected network access'); },
     requestAnimationFrame: () => 0, cancelAnimationFrame() {},

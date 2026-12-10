@@ -24,6 +24,8 @@ rating. No account, no server, no manual PGN copying.
   and never replaces a review; once you have reviewed that game, the same card shows your saved
   review's exact numbers instead.
 - **Move classifications** from Brilliant to Blunder, with an evaluation graph and best-move arrows.
+- **Optional engine explanations** in Insights explain tactical consequences and stronger moves from the
+  review's saved engine lines. They run no extra search and never alter accuracy, ratings or practice.
 - **Forced-move badge**: a position with only one legal move is marked **Forced** rather than
   Best, Great or Brilliant, and it is left out of the accuracy breakdown — a forced move is not
   a decision, so it never changes your accuracy or rating.
