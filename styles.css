@@ -1054,6 +1054,40 @@ button { font-family: inherit; cursor: pointer; }
 .engine-comp-cell .ev.neg { color: var(--q-mistake); }
 .engine-comp-cell .ev.draw { color: var(--ink-3); }
 
+/* ---------- TACTICAL MOTIFS ---------- */
+/* Per-position motif badges (fork, pin, skewer, etc.) shown below engine lines.
+   Display-only — never scoring evidence. */
+.engine-motifs {
+  margin-top: 8px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--panel-2); font-size: 11.5px; font-family: var(--font-mono);
+}
+.engine-motifs-head {
+  display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px;
+}
+.engine-motifs-lbl {
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--ink-3); flex: none;
+}
+.engine-motif {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px;
+  border: 1px solid transparent; cursor: default; white-space: nowrap;
+  font-size: 11.5px; font-weight: 700;
+}
+.engine-motif:hover { background: color-mix(in oklab, var(--accent) 12%, var(--panel)); }
+.engine-motif[data-type="fork"] { color: #d32f2f; border-color: #d32f2f; }
+.engine-motif[data-type="pin"] { color: #f57c00; border-color: #f57c00; }
+.engine-motif[data-type="skewer"] { color: #7b1fa2; border-color: #7b1fa2; }
+.engine-motif[data-type="discovered-attack"] { color: #1565c0; border-color: #1565c0; }
+.engine-motif[data-type="hanging-piece"] { color: #e65100; border-color: #e65100; }
+.engine-motif[data-type="blunder"] { color: #b71c1c; border-color: #b71c1c; }
+.engine-motif[data-type="sacrifice"] { color: #4a148c; border-color: #4a148c; }
+.engine-motif[data-type="double-attack"] { color: #c62828; border-color: #c62828; }
+.engine-motif[data-type="zwischenzug"] { color: #1a237e; border-color: #1a237e; }
+.engine-motif[data-type="back-rank"] { color: #4e342e; border-color: #4e342e; }
+.engine-motif[data-type="overload"] { color: #5d4037; border-color: #5d4037; }
+.engine-motif[data-type="deflection"] { color: #37474f; border-color: #37474f; }
+.engine-motif[data-type="decoy"] { color: #607d8b; border-color: #607d8b; }
+
 /* ---------- EVAL GRAPH ---------- */
 .evalgraph { position: relative; }
 .evalgraph svg { display: block; width: 100%; height: 100%; min-height: 0; overflow: visible; }

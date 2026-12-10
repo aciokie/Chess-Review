@@ -6390,10 +6390,19 @@ function renderEngine(lines, padFromCache = false) {
   const comp = compCells ? el("div", { class: "engine-comparison" },
     el("div", { class: "engine-comp-head" }, el("span", { class: "engine-comp-lbl" }, "Compare")),
     ...compCells) : null;
+  // Tactical motifs for the current position: forks, pins, skewers, etc. Display-only.
+  const motifs = S.motifs && S.motifs[S.idx] && S.motifs[S.idx].length
+    ? el("div", { class: "engine-motifs" },
+      el("div", { class: "engine-motifs-head" }, el("span", { class: "engine-motifs-lbl" }, "Tactics")),
+      ...S.motifs[S.idx].map((m) => el("span", { class: "engine-motif",
+        title: m.description || m.type,
+        "data-type": m.type },
+        el("b", {}, m.type.charAt(0).toUpperCase() + m.type.slice(1)))))
+    : null;
   UI.engine.replaceChildren(el("div", { class: "panel" },
     el("div", { class: "panel-head" }, el("h3", {}, "Engine"),
       el("span", { class: "count" }, `${activeEngineName()} · depth ${S.settings.engineDepth}`)),
-    el("div", { class: "panel-body engine-body" }, el("div", { class: "engine-candidates" }, body), bestWalkBtn, comp),
+    el("div", { class: "panel-body engine-body" }, el("div", { class: "engine-candidates" }, body), bestWalkBtn, comp, motifs),
   ));
   fitEnginePanel();
 }
