@@ -22,7 +22,16 @@ const buttonPreviews = createButtonPreviewService({
 });
 browserAPI.tabs?.onRemoved?.addListener((tabId) => buttonPreviews.cancel(tabId));
 browserAPI.tabs?.onUpdated?.addListener((tabId, change) => {
-  if (change.url || change.status === "loading") buttonPreviews.cancel(tabId);
+  // A chess.com SPA rewrites its own URL (pushState/replaceState) with the same document still on
+  // screen — often right after a game ends, while the preview is still estimating. Chrome reports that
+  // as a URL change with status "loading", and cancelling on it made the card say "The preview stopped
+  // before it finished." Only a move to a DIFFERENT game (or a real reload, which reports status
+  // "loading" with no URL) ends the lookup.
+  if (change.url) {
+    if (!buttonPreviews.matchesGame(tabId, change.url)) buttonPreviews.cancel(tabId);
+  } else if (change.status === "loading") {
+    buttonPreviews.cancel(tabId);
+  }
 });
 
 // Shared game (from a share link caught by content.js) → open the analysis.

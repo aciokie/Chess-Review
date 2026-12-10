@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { previewGameKey, savedButtonSummary } from '../lib/button-preview.js';
-import { analyseButtonPreview, finishedPreviewGame, previewCategory, PREVIEW_NODES } from '../lib/preview-analysis.js';
-import { createButtonPreviewService, previewFailureReason } from '../lib/button-preview-service.js';
+import { analyseButtonPreview, finishedPreviewGame, previewCategory, PREVIEW_BUDGET_MS, PREVIEW_NODES } from '../lib/preview-analysis.js';
+import { createButtonPreviewService, PREVIEW_JOB_BUDGET_MS, previewFailureReason } from '../lib/button-preview-service.js';
 import { createPreviewRunner } from '../lib/preview-runner.js';
 import { app, loadGame } from './helpers/app.mjs';
 
@@ -221,6 +221,37 @@ test('a preview that is stopped on purpose is not reported as a failure', async 
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'canceled');
   assert.equal(result.key, 'chesscom:12345678');
+});
+
+// A chess.com SPA rewrites its own URL (pushState/replaceState) while the same document stays on
+// screen — usually right after a game ends, i.e. exactly while the preview is estimating. Chrome
+// reports that as a tab URL change with status "loading"; cancelling on it made the card say
+// "The preview stopped before it finished." The background asks matchesGame() instead, so only a
+// move to a different game ends the lookup.
+test('an SPA URL rewrite on the same game does not end its lookup', async () => {
+  const service = createButtonPreviewService({
+    api: { storage: { local: { get: async () => ({ username: '', library: [] }) } } },
+    loadGame: async () => ({ pgn: PGN, meta: { url: 'https://www.chess.com/game/live/12345678' } }),
+    runPreview: (pgn, signal) => new Promise((resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+  });
+  const pending = service.get(7, 'chesscom:12345678');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(service.matchesGame(7, 'https://www.chess.com/game/live/12345678?x=1'), true, 'same game, new query');
+  assert.equal(service.matchesGame(7, 'https://www.chess.com/game/live/12345678'), true, 'same game, bare URL');
+  assert.equal(service.matchesGame(7, 'https://www.chess.com/game/live/87654321'), false, 'another game');
+  assert.equal(service.matchesGame(7, 'https://www.chess.com/play/online'), false, 'left the game page');
+  assert.equal(service.matchesGame(9, 'https://www.chess.com/game/live/12345678'), true, 'nothing pending');
+  service.cancel(7, 'chesscom:12345678');
+  await pending;
+});
+
+// The engine pass alone is allowed PREVIEW_BUDGET_MS; a job budget shorter than that (the import's old
+// 60 s default) cut a slow preview off and reported it as "scoring took too long".
+test('the job budget covers the whole lookup, not just the import', () => {
+  assert.ok(PREVIEW_JOB_BUDGET_MS > PREVIEW_BUDGET_MS,
+    `job budget ${PREVIEW_JOB_BUDGET_MS} ms must exceed the preview budget ${PREVIEW_BUDGET_MS} ms`);
 });
 
 // Every answer must be shaped, even the ones the guards answer to: an unshaped "no" reaches the card
