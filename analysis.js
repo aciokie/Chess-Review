@@ -6768,6 +6768,9 @@ function engineSlider(label, key, min, max, step, opts = {}) {
         out.textContent = fmt(v);
         S.settings[key] = v;
         browserAPI.storage.local.set({ settings: S.settings });
+        // Worker count affects throughput, never scores. Keep a completed review intact; a live
+        // batch still restarts below so its worker pool can adopt the new size.
+        if (key === "engineWorkers" && !S.analyzing) return;
         S.engineFallbackBuild = null; S.activeEngineBuild = null;
         resetLiveEngine();
         invalidateVariationEvals();

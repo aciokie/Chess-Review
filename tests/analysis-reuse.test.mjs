@@ -24,6 +24,23 @@ function countingBoard(t) {
   return { a, calls: () => calls };
 }
 
+test('changing Workers from the slider keeps a finished review and still saves the setting', t => {
+  const a = app(t), S = a.state;
+  loadGame(a, '1. e4 e5 2. Nf3');
+  const roots = S.bests, evals = S.evals, calls = [];
+  a.replace('resetLiveEngine', () => calls.push('resetLiveEngine'));
+  a.replace('invalidateVariationEvals', () => calls.push('invalidateVariationEvals'));
+  a.replace('scheduleReanalyze', () => calls.push('scheduleReanalyze'));
+  const row = a.call('engineSlider', 'Workers', 'engineWorkers', 1, 8, 1, {fmt: String});
+  const input = row.querySelector('input');
+  input.value = '2';
+  input.dispatchEvent(new a.dom.window.Event('input'));
+  assert.equal(S.settings.engineWorkers, 2);
+  assert.equal(S.bests, roots, 'completed scored roots are retained');
+  assert.equal(S.evals, evals, 'completed evaluations are retained');
+  assert.deepEqual(calls, [], 'changing worker capacity does not throw away a finished review');
+});
+
 test('revisiting variation positions never re-searches what is already measured', async t => {
   const { a, calls } = countingBoard(t);
   const v = a.state.variation;
