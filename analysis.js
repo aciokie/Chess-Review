@@ -23,7 +23,7 @@ import { libraryFlip } from "./lib/library-seat.js";
 import { fullHdReferenceLayout, panelScale } from "./lib/full-hd-layout.js";
 import { panelGroupBounds, scalePanelGroup, movePanelGroup } from "./lib/panel-layout.js";
 import { createAccuracyNavigation } from "./lib/accuracy-navigation.js";
-import { compareEngines, scoreText } from "./lib/engine-comparison.js";
+import { compareEngines, scoreText, isComparableBuild } from "./lib/engine-comparison.js";
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns } from "./lib/panel-designs.js";
 import { UI_SETUPS } from "./lib/ui-setups.js";
 import { BUTTON_PREVIEW_VERSION } from "./lib/button-preview.js";
@@ -934,8 +934,9 @@ const S = {
   // Side-by-side engine comparison: per-position results from other engine builds.
   // Display-only — never scoring evidence. Keyed by ply index.
   engineComparison: null,
-  // Which additional builds to compare against the user's chosen build. Empty = off.
-  comparisonBuilds: [],
+  engineComparisonIdx: null,
+  // A comparison search for some position is still running (the row says so instead of staying blank).
+  engineComparisonPending: false,
   // Commentary coach: the loaded phrase bank (null = plain lines). _turnPly caches the game's
   // biggest-swing ply for the "turning point" line.
   coach: null, _turnPly: null,
@@ -6078,6 +6079,8 @@ async function requestPanelLines() {
 const COMPARISON_CACHE_MAX = 12;
 const comparisonCache = new Map();
 const comparisonPending = new Map();
+// At most one comparison search at a time (see requestEngineComparison).
+let comparisonRunning = false;
 function comparisonContextKey(i, builds) {
   const node = S.positions[i];
   return JSON.stringify([node?.fen || "", searchHistory(S.positions, i), builds.join(","),
@@ -6096,7 +6099,7 @@ function rememberComparison(i, builds, results) {
 }
 async function requestEngineComparison() {
   if (S.analyzing || S.analysisMode) return;
-  const builds = S.comparisonBuilds || [];
+  const builds = (S.settings.comparisonBuilds || []).filter(isComparableBuild);
   if (!builds.length) return;
   const i = S.idx;
   const stored = S.bests[i];
@@ -6104,8 +6107,21 @@ async function requestEngineComparison() {
   const fen = S.positions[i].fen;
   if (terminalScore(fen)) return;
   const cached = comparisonCached(i, builds);
-  if (cached) { S.engineComparison = cached; renderEngineCurrent(); return; }
+  if (cached) {
+    // Already painted for this position: re-rendering here would call renderEngineCurrent →
+    // requestEngineComparison → this branch again, forever (a synchronous stack overflow).
+    if (S.engineComparison === cached && S.engineComparisonIdx === i) return;
+    S.engineComparison = cached; S.engineComparisonIdx = i; S.engineComparisonPending = false;
+    renderEngineCurrent(); return;
+  }
+  // One comparison job at a time: walking through positions must never stack searches from
+  // other engine builds (each one is a real, sometimes slow, analysis).
+  if (comparisonRunning) return;
   const key = comparisonContextKey(i, builds);
+  comparisonRunning = true;
+  S.engineComparisonPending = true;
+  // Safe to repaint here: the guard above makes the re-entrant request return immediately.
+  renderEngineCurrent();
   let pending = comparisonPending.get(key);
   if (!pending) {
     pending = (async () => {
@@ -6119,10 +6135,18 @@ async function requestEngineComparison() {
     pending.catch(() => {}).finally(() => { if (comparisonPending.get(key) === pending) comparisonPending.delete(key); });
   }
   let results = null;
-  try { results = await pending; } catch { return; }
-  // Only show it if we are still on the same position.
-  if (S.idx !== i || S.analysisMode || activePos().fen !== fen) return;
+  try { results = await pending; } catch { return; } finally { comparisonRunning = false; }
+  // Only show it if we are still on the same position; otherwise the position in view now asks
+  // again (one job, so the next search starts only after this one finished).
+  if (S.idx !== i || S.analysisMode || activePos().fen !== fen) {
+    S.engineComparisonPending = false;
+    requestEngineComparison();
+    return;
+  }
+  if (S.engineComparison === results && S.engineComparisonIdx === i) return;
   S.engineComparison = results;
+  S.engineComparisonIdx = i;
+  S.engineComparisonPending = false;
   renderEngineCurrent();
 }
 
@@ -6299,9 +6323,16 @@ function renderEngine(lines, padFromCache = false) {
   const cached = S._lastEngineLines?.fen === curFen ? S._lastEngineLines : null;
   // The panel is rebuilt on every navigation and every analysis flush, but its content only depends
   // on the lines for the shown position and a few labels - so an unchanged panel is left mounted
-  // (upstream 852839b4 keeps unchanged engine panels for the same reason).
+  // (upstream 852839b4 keeps unchanged engine panels for the same reason). The display-only extras
+  // are part of the key too: a comparison result or a motif that arrives after the lines were
+  // rendered must repaint the panel, and leaving them out froze those rows out of the panel.
+  const compPending = !S.analysisMode && !!S.engineComparisonPending;
+  const compKey = !S.analysisMode && S.engineComparisonIdx === S.idx && S.engineComparison
+    ? S.engineComparison.map((r) => r.build + ":" + (r.error ? "!" : scoreText(r.score) + (r.bestmove || ""))).join("|")
+    : (compPending ? "…" : "");
+  const motifKey = !S.analysisMode && S.motifs ? (S.motifs[S.idx] || []).map((m) => m.type).join(",") : "";
   const renderKey = JSON.stringify([design, curFen, lines, padFromCache, want, S.settings.engineDepth,
-    activeEngineName(), S.bestWalking, S.liveError || null]);
+    activeEngineName(), S.bestWalking, S.liveError || null, compKey, motifKey]);
   if (UI.engineRenderKey === renderKey && UI.engine.firstChild?.isConnected) return;
   UI.engineRenderKey = renderKey;
   let body;
@@ -6378,7 +6409,7 @@ function renderEngine(lines, padFromCache = false) {
     onclick: () => { if (S.bestWalking) { stopBestWalk(); renderControls(); renderEngineCurrent(); } else playBestMoves(); },
   }, S.bestWalking ? "■ Stop" : "▶ Play best moves from here");
   // Side-by-side comparison: other engines' scores for the same position, display-only.
-  const compCells = S.engineComparison && S.engineComparison.length
+  const compCells = !S.analysisMode && S.engineComparison && S.engineComparisonIdx === S.idx && S.engineComparison.length
     ? S.engineComparison.map((r) => {
         const val = r.error ? "⚠" : scoreText(r.score);
         const mv = r.error ? "" : (r.bestmove ? " " + r.bestmove : "");
@@ -6387,11 +6418,16 @@ function renderEngine(lines, padFromCache = false) {
           val + mv);
       })
     : null;
+  // While the comparison search runs, say so instead of showing an empty space (it can take a while
+  // on a depth-22 build, and a silent gap reads as "the feature is broken").
   const comp = compCells ? el("div", { class: "engine-comparison" },
     el("div", { class: "engine-comp-head" }, el("span", { class: "engine-comp-lbl" }, "Compare")),
-    ...compCells) : null;
+    ...compCells)
+    : (!S.analysisMode && S.engineComparisonPending ? el("div", { class: "engine-comparison" },
+      el("div", { class: "engine-comp-head" }, el("span", { class: "engine-comp-lbl" }, "Compare")),
+      el("span", { class: "engine-comp-cell engine-comp-wait" }, "checking…")) : null);
   // Tactical motifs for the current position: forks, pins, skewers, etc. Display-only.
-  const motifs = S.motifs && S.motifs[S.idx] && S.motifs[S.idx].length
+  const motifs = !S.analysisMode && S.motifs && S.motifs[S.idx] && S.motifs[S.idx].length
     ? el("div", { class: "engine-motifs" },
       el("div", { class: "engine-motifs-head" }, el("span", { class: "engine-motifs-lbl" }, "Tactics")),
       ...S.motifs[S.idx].map((m) => el("span", { class: "engine-motif",
@@ -7309,6 +7345,20 @@ function motorSettings() {
           el("button", { class: S.settings.enginePath === "native19" ? "on" : "", onclick: () => setEngineSetting("enginePath", "native19") }, "Stockfish 19 (Native)"),
         ),
       ),
+      // Display-only comparison, opt-in: the extra engines run on demand for the position in view
+      // and never touch the scored review.
+      el("div", { class: "set-row" },
+        setLabel("Compare builds", "Shows what other engine builds think of the position you are viewing, under the engine lines. Display-only: it never changes accuracy, move categories or the rating."),
+        el("div", { class: "set-seg" },
+          ...["nnue", "sf19full", "sf19lite"].map((b) =>
+            el("button", { class: (S.settings.comparisonBuilds || []).includes(b) ? "on" : "",
+              onclick: () => toggleComparisonBuild(b) }, ENGINE_NAME[b])),
+          nativeEngineSupported()
+            ? el("button", { class: (S.settings.comparisonBuilds || []).includes(NATIVE_BUILD) ? "on" : "",
+                onclick: () => toggleComparisonBuild(NATIVE_BUILD) }, ENGINE_NAME[NATIVE_BUILD])
+            : null,
+        ),
+      ),
       // The native helper is an optional per-user install; say plainly whether it was found and what
       // happens otherwise, and let the user re-check after installing it without reloading the page.
       ensureNativeStatus() ? nativeStatusRow(ensureNativeStatus()) : el("div", { class: "set-row hint" },
@@ -7620,6 +7670,22 @@ function scoringNote() {
     if (!nativeScoringPossible()) return "The native helper is not available, so a review falls back to the bundled engine and is scored by that build's own model. Depth, hash and strength therefore still matter until it is installed.";
   }
   return "This build has no public scoring model, so accuracy and rating use the earlier estimate.";
+}
+// Side-by-side comparison is display-only, so toggling a build never re-analyses the game: it drops
+// the stale per-position results (a different set of engines) and re-requests the position in view.
+async function toggleComparisonBuild(build) {
+  if (!isComparableBuild(build)) return;
+  const current = Array.isArray(S.settings.comparisonBuilds) ? S.settings.comparisonBuilds : [];
+  S.settings.comparisonBuilds = (current.includes(build)
+    ? current.filter((b) => b !== build)
+    : [...current, build]).filter(isComparableBuild);
+  S.engineComparison = null;
+  S.engineComparisonIdx = null;
+  comparisonCache.clear();
+  await browserAPI.storage.local.set({ settings: S.settings });
+  renderEngineCurrent();
+  requestEngineComparison();
+  if (UI.settings && !UI.settings.hidden) renderSettings();
 }
 async function setEngineSetting(key, value) {
   const keyBefore = analysisSettingsKey();
