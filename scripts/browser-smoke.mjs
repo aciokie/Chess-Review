@@ -51,6 +51,8 @@ try {
   await repository.save(record,'1. e4 e5 *',{limit:2});
   const roundTrip=await repository.get('store-smoke');
   if(!roundTrip||roundTrip.pgn!=='1. e4 e5 *')throw Error('IndexedDB library round trip failed');
+  const firstPage=await repository.queryPage({limit:1});
+  if(firstPage.records.length!==1||firstPage.total!==2||Object.hasOwn(firstPage.records[0],'pgn'))throw Error('IndexedDB page query did not stay lazy');
   const rejected=await repository.save({id:'other-smoke',savedAt:3,ownerStatus:'other'},'1. d4 *',{limit:2});
   if(rejected.record||await repository.get('other-smoke'))throw Error('A known non-owner game displaced a protected record');
   const overflow=await repository.save({id:'owner-extra',savedAt:4,ownerStatus:'owned'},'1. c4 *',{limit:1});
@@ -80,6 +82,31 @@ try {
     await report({step:'completed-review',key,positions:saved.evals.length,engineBuild:saved.engineBuild});
     frame.remove();
   }
+  const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('ChessReviewLibrary',2);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+  const bulkCount=5000, seedTx=db.transaction('games','readwrite'), games=seedTx.objectStore('games');
+  for(let i=0;i<bulkCount;i++)games.put({id:'bulk-smoke-'+i,savedAt:Date.now()-i,ownerStatus:'unknown',ownerSource:'smoke',fav:false,favRank:0,
+    myAccSort:-1,opRatingSort:-1,previewKey:'',type:'Blitz',result:'win',solved:false,hasBrilliant:false});
+  await new Promise((resolve,reject)=>{seedTx.oncomplete=resolve;seedTx.onerror=seedTx.onabort=()=>reject(seedTx.error);});
+  await browserAPI.storage.local.set({['job:lazy-library-smoke']:{pgn:'1. e4 e5 *',meta:{explore:true},source:'pgn'}});
+  const lazyStarted=performance.now();
+  const lazyFrame=document.createElement('iframe');lazyFrame.style='width:1680px;height:1000px';lazyFrame.src='analysis.html#lazy-library-smoke';document.body.append(lazyFrame);
+  for(let i=0;i<100;i++){
+    await wait(100);
+    const count=lazyFrame.contentDocument?.querySelector('#libCount')?.textContent;
+    if(count===String(bulkCount+2))break;
+  }
+  const lazyCount=lazyFrame.contentDocument?.querySelector('#libCount')?.textContent;
+  const lazyCards=lazyFrame.contentDocument?.querySelectorAll('.lib-card').length;
+  const lazyMs=Math.round(performance.now()-lazyStarted);
+  if(lazyCount!==String(bulkCount+2)||lazyCards!==100)throw Error('Large-library startup failed: count='+lazyCount+', mounted cards='+lazyCards);
+  await report({step:'lazy-library-startup',records:Number(lazyCount),mountedCards:lazyCards,elapsedMs:lazyMs});
+  lazyFrame.remove();
+  await browserAPI.storage.local.remove('job:lazy-library-smoke');
+  const cleanupTx=db.transaction(['games','pgns'],'readwrite'), cleanupGames=cleanupTx.objectStore('games'), cleanupPgns=cleanupTx.objectStore('pgns');
+  const cleanupCursor=cleanupGames.openCursor();
+  cleanupCursor.onsuccess=()=>{const cursor=cleanupCursor.result;if(!cursor)return;if(String(cursor.value.id).startsWith('bulk-smoke-')){cleanupPgns.delete(cursor.value.id);cursor.delete();}cursor.continue();};
+  await new Promise((resolve,reject)=>{cleanupTx.oncomplete=resolve;cleanupTx.onerror=cleanupTx.onabort=()=>reject(cleanupTx.error);});
+  db.close();
   const progressFrame=document.createElement('iframe');
   progressFrame.src=browserAPI.runtime.getURL('progress.html');
   document.body.append(progressFrame);

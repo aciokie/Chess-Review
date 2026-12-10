@@ -165,7 +165,8 @@ test('a finished live game waits on the board and only the player starts the for
   a.replace('renderLibrary', () => {});
   // Stub only the batch search: the hand-off is what is under test, and the finished game then goes
   // through the ordinary save guard (completed analysis, no errors).
-  let reviews = 0;
+  let reviews = 0, reviewDone = Promise.resolve(), startReview;
+  const reviewStarted = new Promise(resolve => { startReview = resolve; });
   a.replace('startAnalysis', () => {
     reviews++;
     const s = a.state;
@@ -173,7 +174,9 @@ test('a finished live game waits on the board and only the player starts the for
     s.bests = s.positions.map(() => ({ bestmove: 'a1a1', score: { cp: 0 }, lines: [] }));
     s.analyzing = false; s.progress = s.total;
     a.call('computeDerived');
-    a.call('saveToLibrary');
+    reviewDone = a.call('saveToLibrary');
+    startReview();
+    return reviewDone;
   });
 
   a.call('resignLive', 'b');
@@ -199,6 +202,8 @@ test('a finished live game waits on the board and only the player starts the for
   btn.click();
   assert.equal(S.meta.liveReviewed, true);
   assert.equal(foot.hidden, true, 'the button is gone once the review is under way');
+  await reviewStarted;
+  await reviewDone;
   await settle();
   assert.equal(reviews, 1, 'the button runs the ordinary review');
 

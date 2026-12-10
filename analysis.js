@@ -949,7 +949,8 @@ const S = {
   // Practice hint squares (the engine's best move) — shown after 3 failed attempts.
   practiceHint: null,
   // Library (left hover-sidebar): the saved games + the active sort/filter selection.
-  library: [], libSort: "history", libResult: "all", libType: "all", libPage: 0,
+  library: [], libraryCount: 0, libraryFilteredCount: 0, libraryRoom: LIBRARY_LIMIT, libraryNonOwnerCount: 0,
+  libSort: "history", libResult: "all", libType: "all", libPage: 0,
   libraryNotice: "", ownerStatus: "unknown", ownerSource: "unknown",
   // Reorganize mode (drag/resize panels) — off by default each load; the layout itself persists.
   reorganize: false,
@@ -8326,6 +8327,26 @@ function libraryRepository() {
   if (!_libraryRepository) _libraryRepository = createLibraryStore({storage: browserAPI.storage.local, localOnly: VIEWPORT_PREVIEW});
   return _libraryRepository;
 }
+let _libraryPageGeneration = 0;
+async function refreshLibraryPage({render = true} = {}) {
+  const generation = ++_libraryPageGeneration, pageSize = 100;
+  const sort = ["accuracy", "rating"].includes(S.libSort) ? S.libSort : "history";
+  const status = ["unsolved", "favorite", "brilliant"].includes(S.libSort) ? S.libSort : "";
+  const [page, capacity] = await Promise.all([
+    libraryRepository().queryPage({offset: S.libPage * pageSize, limit: pageSize, sort,
+      result: S.libResult, type: S.libType, status}),
+    libraryRepository().capacity(LIBRARY_MAX),
+  ]);
+  if (generation !== _libraryPageGeneration) return;
+  const pageCount = Math.max(1, Math.ceil(page.total / pageSize));
+  if (S.libPage >= pageCount) { S.libPage = pageCount - 1; return refreshLibraryPage({render}); }
+  S.library = cleanLibrary(page.records);
+  S.libraryCount = capacity.total;
+  S.libraryFilteredCount = page.total;
+  S.libraryRoom = capacity.room;
+  S.libraryNonOwnerCount = capacity.nonOwnerCount;
+  if (render) renderLibrary();
+}
 // Storage is user-editable, and a half-written backup can leave a null or a bare value in the list.
 // One bad entry used to throw inside the library render and take the whole review with it - including
 // the sidebar you would repair it from - so every read is filtered here first.
@@ -8339,13 +8360,16 @@ function setLibraryOpen(open) {
 const libraryImportHooks = {
   settings: () => S.settings,
   workers: () => engineWorkerCount(S.settings.engineWorkers),
-  library: () => S.library,
+  library: () => [],
+  libraryRoom: () => S.libraryRoom,
+  hasGame: id => libraryRepository().has(id),
+  displaced: count => Math.min(S.libraryNonOwnerCount, Math.max(0, S.libraryCount + count - LIBRARY_MAX)),
   openGame: payload => applyGame(payload),
   progress: () => ({pgn: S.pgn, completed: S.completed, total: S.total, analyzing: S.analyzing,
     error: S.analysisError, complete: !S.blank && !S.analysisError && completeAnalysis(S, S.total + 1)}),
   savedId: () => currentGameId(),
   current: () => S.blank || !S.pgn ? null : {pgn: S.pgn, meta: {...S.meta}, ownerStatus: S.ownerStatus, ownerSource: S.ownerSource},
-  openSaved: id => { const rec = S.library.find(game => game.id === id); return rec ? openLibraryGame(rec) : null; },
+  openSaved: id => libraryRepository().get(id).then(record => record ? openLibraryGame(record) : null),
   restore: game => applyGame(game).catch(() => closeReviewGame()),
   closeGame: () => closeReviewGame(),
   setOpen: open => setLibraryOpen(open),
@@ -8355,7 +8379,13 @@ async function writeAnalysisCache(writes, droppedIds = []) {
   const entries = Object.entries(writes || {}).filter(([key]) => key.startsWith("analysis:"));
   const stored = await browserAPI.storage.local.get(ANALYSIS_CACHE_INDEX);
   let index = Array.isArray(stored[ANALYSIS_CACHE_INDEX]) ? stored[ANALYSIS_CACHE_INDEX] : null;
-  if (!index) index = S.library.slice(0, ANALYSIS_CACHE_LIMIT).map((record, order) => ({id: record.id, usedAt: Number(record.savedAt) || Date.now() - order}));
+  if (!index) {
+    const legacy = await browserAPI.storage.local.get("library");
+    const seed = [...S.library, ...(Array.isArray(legacy.library) ? legacy.library : [])];
+    const unique = new Map(seed.filter(record => record?.id).map(record => [record.id, record]));
+    index = [...unique.values()].sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0))
+      .slice(0, ANALYSIS_CACHE_LIMIT).map((record, order) => ({id: record.id, usedAt: Number(record.savedAt) || Date.now() - order}));
+  }
   const byId = new Map(index.filter(row => row && typeof row.id === "string").map(row => [row.id, row]));
   for (const id of droppedIds) byId.delete(id);
   const newest = Math.max(0, ...[...byId.values()].map(row => Number(row.usedAt) || 0));
@@ -8376,9 +8406,7 @@ function updateLibraryRecord(id, patch) {
   return withLibraryWriteLock(async () => {
     const next = await libraryRepository().update(id, patch);
     if (!next) return false;
-    const {pgn: _pgn, ...summary} = next;
-    S.library = S.library.map(record => record.id === id ? summary : record);
-    renderLibrary();
+    await refreshLibraryPage();
     return true;
   }).then(() => true).catch(error => { console.warn("library save failed", error); return false; });
 }
@@ -8388,13 +8416,10 @@ function saveLibraryReview(snapshot) {
     if (result.dropped.length) await browserAPI.storage.local.remove(result.dropped.map(analysisCacheKey));
     if (!result.record) {
       await writeAnalysisCache({}, result.dropped);
-      S.library = S.library.filter(record => !result.dropped.includes(record.id));
       S.libraryNotice = "This game wasn't saved: the library is full of owner or unidentified games, so none were deleted.";
-      renderLibrary();
+      await refreshLibraryPage();
       return true;
     }
-    const {pgn: _pgn, ...summary} = result.record;
-    S.library = [summary, ...S.library.filter(record => record.id !== summary.id && !result.dropped.includes(record.id))];
     S.libraryNotice = "";
     try { await writeAnalysisCache(snapshot.writes, result.dropped); }
     catch (error) {
@@ -8403,7 +8428,7 @@ function saveLibraryReview(snapshot) {
       S.libraryNotice = "The game was saved, but its analysis cache could not be kept; reopening may re-analyze it.";
       console.warn("[Chess Review] analysis cache was not retained", error);
     }
-    renderLibrary();
+    await refreshLibraryPage();
     return true;
   }).then(saved => saved).catch(error => { console.warn("library save failed", error); return false; });
 }
@@ -8571,25 +8596,19 @@ async function openLibraryGame(rec) {
 function toggleFav(id) {
   return updateLibraryRecord(id, current => ({fav: !current.fav}));
 }
-// Apply the active sort + filters once per library snapshot. Navigation re-renders many panels; it
-// must not sort half a million summaries again on every board move.
-let _libRecordSource = null, _libRecordFilter = "", _libRecordValue = [];
-let _libTypeSource = null, _libTypeValue = [];
+// The repository page is already bounded; this final in-memory pass is limited to at most 100 rows.
+// It also keeps helper callers/tests that provide an unfiltered page behaving like the UI.
 function libRecords() {
-  const filterKey = JSON.stringify([S.libSort, S.libResult, S.libType]);
-  if (_libRecordSource === S.library && _libRecordFilter === filterKey) return _libRecordValue;
-  let recs = S.library.slice();
-  if (S.libResult !== "all") recs = recs.filter((r) => r.result === S.libResult);
-  if (S.libType !== "all") recs = recs.filter((r) => r.type === S.libType);
-  // "Unsolved", "Favorites", and "Brilliants" live in the Sort dropdown — they filter, then fall back to recency order.
-  if (S.libSort === "unsolved") recs = recs.filter((r) => !r.solved);
-  else if (S.libSort === "favorite") recs = recs.filter((r) => r.fav);
-  else if (S.libSort === "brilliant") recs = recs.filter((r) => r.hasBrilliant);
-  if (S.libSort === "accuracy") recs.sort((a, b) => (b.myAcc ?? -1) - (a.myAcc ?? -1));
-  else if (S.libSort === "rating") recs.sort((a, b) => (b.opRating ?? -1) - (a.opRating ?? -1));
-  else recs.sort((a, b) => b.savedAt - a.savedAt);
-  _libRecordSource = S.library; _libRecordFilter = filterKey; _libRecordValue = recs;
-  return recs;
+  let records = S.library.slice();
+  if (S.libResult !== "all") records = records.filter(record => record.result === S.libResult);
+  if (S.libType !== "all") records = records.filter(record => record.type === S.libType);
+  if (S.libSort === "unsolved") records = records.filter(record => !record.solved);
+  else if (S.libSort === "favorite") records = records.filter(record => record.fav);
+  else if (S.libSort === "brilliant") records = records.filter(record => record.hasBrilliant);
+  if (S.libSort === "accuracy") records.sort((a, b) => (b.myAcc ?? -1) - (a.myAcc ?? -1));
+  else if (S.libSort === "rating") records.sort((a, b) => (b.opRating ?? -1) - (a.opRating ?? -1));
+  else records.sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0));
+  return records;
 }
 
 // Re-scan library games for brilliant moves. Rebuilds each game from its stored PGN + analysis and
@@ -8659,8 +8678,7 @@ async function rescanLibraryForBrilliants(onProgress) {
           await libraryRepository().update(id, patch);
         }
       }
-      S.library = await libraryRepository().listAll();
-      renderLibrary();
+      await refreshLibraryPage();
     }
     return { updated: changed, scanned, skipped, pending: pending.length, total: library.length, busy: false };
   } finally {
@@ -8735,24 +8753,17 @@ function libCard(r) {
 }
 function renderLibrary() {
   if (!UI.libList) return;
-  const recs = libRecords();
-  if (UI.libCount) UI.libCount.textContent = String(S.library.length);
-  // A half-million records must never become a half-million DOM cards. Keep a strict 100-card page;
-  // navigation replaces the page instead of accumulating nodes as the user browses.
-  const pageSize = 100, pages = Math.max(1, Math.ceil(recs.length / pageSize));
-  S.libPage = Math.max(0, Math.min(pages - 1, S.libPage || 0));
-  const pageStart = S.libPage * pageSize, visible = recs.slice(pageStart, pageStart + pageSize);
-  if (_libTypeSource !== S.library) {
-    _libTypeSource = S.library;
-    _libTypeValue = Array.from(new Set(S.library.map((r) => r.type).filter(Boolean)));
-  }
-  const types = _libTypeValue;
-  const libSig = JSON.stringify([S.libSort, S.libResult, S.libType, types, S.library.length, recs.length, S.libPage,
+  const visible = libRecords();
+  if (UI.libCount) UI.libCount.textContent = String(S.libraryCount);
+  const pageSize = 100, filteredCount = S.libraryFilteredCount || 0;
+  const pages = Math.max(1, Math.ceil(filteredCount / pageSize)), pageStart = S.libPage * pageSize;
+  const types = [...new Set(["Bullet", "Blitz", "Rapid", "Classical", "Correspondence", "Daily", ...visible.map(record => record.type)].filter(Boolean))].sort();
+  const libSig = JSON.stringify([S.libSort, S.libResult, S.libType, types, S.libraryCount, filteredCount, S.libPage,
     visible.map((r) => [r.id, r.savedAt, r.fav, r.solved, r.hasBrilliant, r.myAcc, r.opAcc, r.result, r.myName, r.opName]), S.libraryNotice]);
   if (UI.libSig === libSig && UI.libList.firstChild) return;
   UI.libSig = libSig;
 
-  const resetPage = () => { S.libPage = 0; renderLibrary(); };
+  const resetPage = () => { S.libPage = 0; refreshLibraryPage().catch(error => console.warn("[Chess Review] library page failed", error)); };
   const setSort = (v) => { S.libSort = v; resetPage(); };
   const setRes  = (v) => { S.libResult = v; resetPage(); };
   const setType = (v) => { S.libType = v; resetPage(); };
@@ -8763,21 +8774,21 @@ function renderLibrary() {
   );
 
   const children = [];
-  const capacityNotice = S.libraryNotice || (S.library.length > LIBRARY_MAX
-    ? `The library has ${S.library.length.toLocaleString()} protected owner or unidentified games, above the ${LIBRARY_MAX.toLocaleString()} soft limit. No such games were deleted.` : "");
+  const capacityNotice = S.libraryNotice || (S.libraryCount > LIBRARY_MAX
+    ? `The library has ${S.libraryCount.toLocaleString()} protected owner or unidentified games, above the ${LIBRARY_MAX.toLocaleString()} soft limit. No such games were deleted.` : "");
   if (capacityNotice) children.push(el("div", {class: "lib-cap-notice", role: "status"}, capacityNotice));
   children.push(el("div", {class: "lib-cache-note"}, `Game records are kept; full analysis is cached for the ${ANALYSIS_CACHE_LIMIT.toLocaleString()} most recently saved games. Older games re-analyze when opened.`));
-  if (!recs.length) {
+  if (!filteredCount) {
     children.push(el("div", { class: "lib-empty" },
-      S.library.length ? "No games match these filters." : "Analyzed games are saved here automatically. Analyze a game to start your library."));
+      S.libraryCount ? "No games match these filters." : "Analyzed games are saved here automatically. Analyze a game to start your library."));
   } else {
     children.push(...visible.map(libCard));
     if (pages > 1) children.push(el("div", {class: "lib-pagination", role: "navigation", "aria-label": "Library pages"},
       el("button", {type: "button", class: "lib-more", disabled: S.libPage === 0,
-        onclick: () => { S.libPage--; renderLibrary(); }}, "Previous"),
-      el("span", {}, `Page ${S.libPage + 1} of ${pages} · ${pageStart + 1}–${pageStart + visible.length} of ${recs.length}`),
+        onclick: () => { S.libPage--; refreshLibraryPage().catch(error => console.warn("[Chess Review] library page failed", error)); }}, "Previous"),
+      el("span", {}, `Page ${S.libPage + 1} of ${pages} · ${pageStart + 1}–${pageStart + visible.length} of ${filteredCount}`),
       el("button", {type: "button", class: "lib-more", disabled: S.libPage >= pages - 1,
-        onclick: () => { S.libPage++; renderLibrary(); }}, "Next")));
+        onclick: () => { S.libPage++; refreshLibraryPage().catch(error => console.warn("[Chess Review] library page failed", error)); }}, "Next")));
   }
   UI.libList.replaceChildren(...children);
 }
@@ -9515,7 +9526,7 @@ async function resetLegacyZoom() {
     const [loadedPayload, store] = await Promise.all([loadJob(), browserAPI.storage.local.get(["settings", "username", "layout", "layoutMode", "layoutVersion", "library", PLAYER_HISTORY_KEY])]);
     // The identity resolver below may stamp the payload, so it is reassignable.
     let payload = loadedPayload;
-    S.library = cleanLibrary(await libraryRepository().listAll());
+    await refreshLibraryPage({render: false});
     S.settings = { ...DEFAULT_SETTINGS, ...(store.settings || {}) };
     delete S.settings.learningTransition;
     const visualAssetsMigrated = migrateVisualAssetSettings(S.settings);
@@ -9622,8 +9633,7 @@ async function resetLegacyZoom() {
     if (!VIEWPORT_PREVIEW) browserAPI.storage.onChanged?.addListener((changes, area) => {
       if (area !== "local" || !changes[LIBRARY_REVISION_KEY]
         || libraryRepository().isOwnRevision(changes[LIBRARY_REVISION_KEY].newValue)) return;
-      libraryRepository().listAll().then(library => { S.library = cleanLibrary(library); renderLibrary(); })
-        .catch(error => console.warn("[Chess Review] library refresh failed", error));
+      refreshLibraryPage().catch(error => console.warn("[Chess Review] library refresh failed", error));
     });
     await applyGame(payload);
     // Two-phase load: now that initialization succeeded, remove the job data so it doesn't accumulate.
