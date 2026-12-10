@@ -162,6 +162,51 @@ test('decision insights use mover-relative starting positions and only eligible 
   assert.equal(gameStatistics(f.positions, f.bests, f.calibrated).w.insights, null);
 });
 
+test('reply, recovery and clock-pressure insights retain the exact decision plies', () => {
+  const f = fixture(), classifications = [null, 'blunder', 'mistake', 'best', 'good', 'blunder'];
+  const stats = gameStatistics(f.positions, f.bests, f.calibrated, {
+    classifications, clocks: [null, '4:50', '4:58', '0:20', '4:40', '0:16'], headers: {TimeControl: '300+0'},
+  });
+  assert.deepEqual(stats.b.replies.punished, {found: 0, total: 1, plies: [2]});
+  assert.deepEqual(stats.w.replies.punished, {found: 1, total: 1, plies: [3]});
+  assert.deepEqual(stats.w.replies.recovery.plies, [3]);
+  assert.deepEqual(stats.w.timing.pressure.plies, [5]);
+  assert.deepEqual(stats.w.timing.quick.plies, [5]);
+  assert.deepEqual(stats.w.timing.deep.plies, [3]);
+  const missing = gameStatistics(f.positions, f.bests, f.calibrated, {clocks: [null, '4:50', '4:58', '0:20', '4:40', '0:16']});
+  assert.equal(missing.w.timing.pressure, null, 'pressure needs a known starting time control');
+  const irrelevantMissing = [...classifications]; irrelevantMissing[2] = 'good'; irrelevantMissing[3] = null;
+  const unaffected = gameStatistics(f.positions, f.bests, f.calibrated, {classifications: irrelevantMissing});
+  assert.equal(unaffected.w.replies.punished.total, 0, 'an unclassified reply after a non-error does not poison the metric');
+  irrelevantMissing[2] = null;
+  assert.equal(gameStatistics(f.positions, f.bests, f.calibrated, {classifications: irrelevantMissing}).w.replies.punished, null,
+    'an unknown opponent category makes punishment coverage unavailable');
+});
+
+test('critical-decision stats use separate exact annotation pairs and never widen the scored root', () => {
+  const f = fixture();
+  f.calibrated.w.moves = [f.calibrated.w.moves[0]];
+  f.calibrated.w.moves[0].ply = 1;
+  f.calibrated.b.moves = [];
+  f.bests[0] = {bestmove: 'e2e4', score: {cp: 20}, lines: [
+    {multipv: 1, depth: 16, bound: 'exact', pv: 'e2e4', score: {cp: 200}},
+  ]};
+  const scoredRoot = f.bests[0], annotationRoots = f.bests.slice();
+  annotationRoots[0] = {...scoredRoot, lines: [...scoredRoot.lines,
+    {multipv: 2, depth: 16, bound: 'exact', pv: 'd2d4', score: {cp: 50}}]};
+  let stats = gameStatistics(f.positions, f.bests, f.calibrated, {annotationRoots});
+  assert.deepEqual(stats.w.critical, {found: 1, total: 1, plies: [1]});
+  assert.equal(f.bests[0], scoredRoot); assert.equal(f.bests[0].lines.length, 1, 'runner-up lines are display-only annotation evidence');
+  stats = gameStatistics(f.positions, f.bests, f.calibrated);
+  assert.equal(stats.w.critical, null, 'a single scored line cannot prove a critical decision');
+  annotationRoots[0] = {...scoredRoot, lines: [...scoredRoot.lines,
+    {multipv: 2, depth: 15, bound: 'exact', pv: 'd2d4', score: {cp: 50}}]};
+  assert.equal(gameStatistics(f.positions, f.bests, f.calibrated, {annotationRoots}).w.critical, null, 'mismatched depths are refused');
+  annotationRoots[0] = {...scoredRoot, lines: [...scoredRoot.lines,
+    {multipv: 2, depth: 16, bound: 'exact', pv: 'e2e4', score: {cp: 50}}]};
+  assert.equal(gameStatistics(f.positions, f.bests, f.calibrated, {annotationRoots}).w.critical, null, 'duplicate root moves are not a line pair');
+});
+
 test('best five-decision stretch keeps the earliest tie and uses the engine’s actual accuracy aggregator', () => {
   const positions = [{fen: opening}], moves = [];
   for (let i = 1; i <= 12; i++) {

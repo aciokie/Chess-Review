@@ -834,6 +834,9 @@ button { font-family: inherit; cursor: pointer; }
 .gstat-l { font-family: var(--font-ui); color: var(--ink-3); text-align: center; }
 .gstat-v { font-family: var(--font-mono); color: var(--ink); }
 .gstat-v:last-child { text-align: right; }
+button.gstat-jump { min-width: 0; padding: 2px 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+button.gstat-jump:hover { color: var(--ink); }
+button.gstat-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .qbreak { margin-top: 14px; display: flex; flex-direction: column; gap: 7px; }
 .qbreak-row { display: grid; grid-template-columns: 30px 1fr 30px; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 12.5px; cursor: default; border-radius: 8px; transition: background .12s; }
 .qbreak-row:hover { background: var(--panel-2); }

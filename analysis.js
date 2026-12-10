@@ -2192,8 +2192,18 @@ function computeDerived() {
   // Per-game statistics reuse the scored decisions (never a new search); only once the review is complete.
   S.gameStats = null;
   if (S.publicScoring && !S.analyzing) {
-    try { S.gameStats = gameStatistics(S.positions, S.bests, S.calibrated, { classifications: S.classif, clocks: S.clocks, headers: S.headers || {} }); }
-    catch (error) { console.warn("[Chess Review] game statistics unavailable", error); }
+    try {
+      // Keep numerical statistics on the scored roots; supply only a matching, already-finished
+      // annotation pair for the display-only critical-decision report. No extra search is started.
+      const annotationRoots = S.bests.map((root, index) => {
+        if (!root?.annotationSearch) return root;
+        // Pass the validated annotation result as-is: its top line and bestmove must describe the
+        // same search, rather than combining that line pair with a potentially different scored root.
+        return annotationRoot(index);
+      });
+      S.gameStats = gameStatistics(S.positions, S.bests, S.calibrated,
+        {classifications: S.classif, clocks: S.clocks, headers: S.headers || {}, annotationRoots});
+    } catch (error) { console.warn("[Chess Review] game statistics unavailable", error); }
   }
   S.phaseAcc = S.publicScoring ? publicPhaseAccuracy(S) : phaseAccuracy(S);
   S.phaseElo = S.publicScoring ? { w: {}, b: {} } : phaseElo(S);
@@ -5110,6 +5120,16 @@ function firstPlyForCategory(side, k) {
   }
   return -1;
 }
+let _statJump = null;
+function jumpToStatDecision(key, plies) {
+  if (S.blank || S.practice || !Array.isArray(plies) || !plies.length) return;
+  const unique = [...new Set(plies)].filter(ply => Number.isInteger(ply) && ply > 0 && ply <= S.total);
+  if (!unique.length) return;
+  const repeat = !S.analysisMode && _statJump?.positions === S.positions && _statJump.key === key && _statJump.ply === S.idx;
+  const current = unique.indexOf(S.idx), ply = repeat && current >= 0 ? unique[(current + 1) % unique.length] : unique[0];
+  gotoMainline(ply);
+  _statJump = {positions: S.positions, key, ply};
+}
 function jumpToCategory(side, k) {
   const ply = firstPlyForCategory(side, k);
   if (ply > 0) gotoMainline(ply);
@@ -5297,16 +5317,36 @@ function renderStats() {
   const gs = !S.analyzing && S.gameStats ? [S.gameStats[S.meSide], S.gameStats[opSide]] : null;
   const moveNo = (ply) => Math.ceil(ply / 2);
   const seconds = (v) => (v == null ? "–" : v < 10 ? v.toFixed(1) + "s" : Math.round(v) + "s");
+  const sampleValue = sample => sample?.accuracy == null ? "–" : sample.accuracy.toFixed(1) + "%";
+  const ratioValue = sample => sample?.total ? Math.round(100 * sample.found / sample.total) + "%" : "–";
   const statRows = gs ? [
-    ["Top-move match", (g) => g.topMatch == null ? "–" : g.topMatch.toFixed(0) + "%", "Share of your non-forced moves that were the engine's first choice."],
-    ["Average loss", (g) => g.averageCpLoss == null ? "–" : (g.averageCpLoss / 100).toFixed(2), "Average pawns lost per move against the engine's best (mate scores excluded)."],
-    ["Largest loss", (g) => g.largestLoss ? `${(g.largestLoss.loss / 100).toFixed(1)} · move ${moveNo(g.largestLoss.ply)}` : "–", "The single move that cost the most, in pawns."],
-    ["Clean streak", (g) => g.cleanStreak?.count ? String(g.cleanStreak.count) : "–", "Longest run of non-forced moves rated Good or better (Brilliant, Great, Best, Excellent, Good, Book)."],
-    ["Think time", (g) => seconds(g.clock?.averageThink), "Average time per move from the game's clock record, when it has one."],
-  ].filter(([, value]) => gs.some((g) => value(g) !== "–")) : [];
+    {key: "top-match", label: "Top-move match", value: g => g.topMatch == null ? "–" : g.topMatch.toFixed(0) + "%", tip: "Share of your non-forced moves that were the engine's first choice."},
+    {key: "average-loss", label: "Average loss", value: g => g.averageCpLoss == null ? "–" : (g.averageCpLoss / 100).toFixed(2), tip: "Average pawns lost per move against the engine's best (mate scores excluded)."},
+    {key: "largest-loss", label: "Largest loss", value: g => g.largestLoss ? `${(g.largestLoss.loss / 100).toFixed(1)} · move ${moveNo(g.largestLoss.ply)}` : "–", tip: "The single move that cost the most, in pawns."},
+    {key: "clean-streak", label: "Clean streak", value: g => g.cleanStreak?.count ? String(g.cleanStreak.count) : "–", tip: "Longest run of non-forced moves rated Good or better (Brilliant, Great, Best, Excellent, Good, Book)."},
+    {key: "think-time", label: "Think time", value: g => seconds(g.clock?.averageThink), tip: "Average time per move from the game's clock record, when it has one."},
+    {key: "balanced", label: "Accuracy in balanced positions", value: g => sampleValue(g.insights?.balanced), plies: g => g.insights?.balanced?.plies, note: g => g.insights?.balanced?.count ? `${g.insights.balanced.count} decisions` : "", tip: "Accuracy when the engine evaluation before your move was within one pawn. Click a value to step through the decisions."},
+    {key: "defending", label: "Accuracy while defending", value: g => sampleValue(g.insights?.defending), plies: g => g.insights?.defending?.plies, note: g => g.insights?.defending?.count ? `${g.insights.defending.count} decisions` : "", tip: "Accuracy when you began a move at least one pawn behind. Click a value to step through the decisions."},
+    {key: "winning", label: "Accuracy while ahead", value: g => sampleValue(g.insights?.winning), plies: g => g.insights?.winning?.plies, note: g => g.insights?.winning?.count ? `${g.insights.winning.count} decisions` : "", tip: "Accuracy when you began a move at least one pawn ahead. Click a value to step through the decisions."},
+    {key: "punished", label: "Punished opponent mistakes", value: g => ratioValue(g.replies?.punished), plies: g => g.replies?.punished?.plies, note: g => g.replies?.punished?.total ? `${g.replies.punished.found} of ${g.replies.punished.total} replies` : "", tip: "Share of replies after an opponent's Mistake, Miss or Blunder rated Excellent or better. Click a value to revisit replies."},
+    {key: "recovery", label: "Bounce-back accuracy", value: g => sampleValue(g.replies?.recovery), plies: g => g.replies?.recovery?.plies, note: g => g.replies?.recovery?.count ? `${g.replies.recovery.count} decisions` : "", tip: "Accuracy on your next non-forced decision after each of your own errors. Click a value to step through those decisions."},
+    {key: "critical", label: "Only moves found", value: g => ratioValue(g.critical), plies: g => g.critical?.plies, note: g => g.critical?.total ? `${g.critical.found} of ${g.critical.total} critical decisions` : g.critical ? "No decisions with a 1+ pawn gap" : "Needs complete exact two-line evidence", tip: "How often you found the best move where it led the runner-up by at least one pawn. This uses existing exact line pairs; it never starts a new search. Click a value to revisit critical decisions.", always: true},
+    {key: "pressure", label: "Accuracy in time trouble", value: g => sampleValue(g.timing?.pressure), plies: g => g.timing?.pressure?.plies, note: g => g.timing?.pressure?.count ? `${g.timing.pressure.count} decisions` : "", tip: "Accuracy with under a tenth of your starting time left (or under ten seconds). Needs clock data and a simple time control. Click a value to step through decisions."},
+    {key: "quick", label: "Accuracy on snap moves", value: g => sampleValue(g.timing?.quick), plies: g => g.timing?.quick?.plies, note: g => g.timing?.quick?.count ? `${g.timing.quick.count} decisions` : "", tip: "Accuracy on moves that took under five seconds after removing increments. Click a value to step through those decisions."},
+    {key: "deep", label: "Accuracy on long thinks", value: g => sampleValue(g.timing?.deep), plies: g => g.timing?.deep?.plies, note: g => g.timing?.deep?.count ? `${g.timing.deep.count} decisions` : "", tip: "Accuracy on moves that took at least twice your average think time. Click a value to step through those decisions."},
+  ].filter(row => row.always || gs.some(g => row.value(g) !== "–")) : [];
+  const statCell = (row, sideIndex) => {
+    const value = row.value(gs[sideIndex]), plies = row.plies?.(gs[sideIndex]) || [];
+    const note = row.note?.(gs[sideIndex]);
+    const title = row.tip + (note ? ` ${note}.` : "");
+    if (!plies.length) return el("span", { class: "gstat-v", title }, value);
+    const side = sides[sideIndex], key = row.key + ":" + side;
+    return el("button", { type: "button", class: "gstat-v gstat-jump", title: title + " Repeated clicks step through the matching moves.",
+      "aria-label": `${S.players[side].name}: ${value}. ${title}`, onclick: () => jumpToStatDecision(key, plies) }, value);
+  };
   const gstats = statRows.length ? el("div", { class: "gstats", "aria-label": "Game statistics" },
-    ...statRows.map(([label, value, tip]) => el("div", { class: "gstat-row", title: tip },
-      el("span", { class: "gstat-v" }, value(gs[0])), el("span", { class: "gstat-l" }, label), el("span", { class: "gstat-v" }, value(gs[1]))))) : null;
+    ...statRows.map(row => el("div", { class: "gstat-row", title: row.tip },
+      statCell(row, 0), el("span", { class: "gstat-l" }, row.label), statCell(row, 1)))) : null;
   const phaseVal = (v) => (v == null ? "–" : v.toFixed(0));
   const phaseLine = (side) => el("div", { class: "phase-line", "aria-label": "Accuracy and estimated Elo by game phase" },
     ...PHASES.map((p) => {
