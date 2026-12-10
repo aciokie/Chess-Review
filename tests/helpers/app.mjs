@@ -25,6 +25,7 @@ import { createLibraryImport } from '../../lib/library-import.js';
 import { trimLibrary } from '../../lib/library-capacity.js';
 import { explainMove, explanationPv } from '../../lib/move-explanation.js';
 import { gameStatistics } from '../../lib/game-statistics.js';
+import { createLibraryStore } from '../../lib/library-store.js';
 
 // Execute the real application in a DOM, stubbing only browser/engine boundaries.
 // Automatic startup and imports are omitted; production needs no test exports.
@@ -58,11 +59,13 @@ export function app(t, { url = 'https://extension.test/analysis.html#explore', h
     canonicalGameId, analysisCacheKey, simpleHash,
     publicGameAccuracy, sf19GameAccuracy, calibratedReview, scoringEvidenceComplete, analyseCalibratedPosition,
     isSf19Build, SF19_DEPTH, NATIVE_SCORING_CAPABILITY, expectedPoints, SF19_OUTCOME, moveGrade,
+     LIBRARY_LIMIT: 1000, ANALYSIS_CACHE_LIMIT: 1000,
     matedKingSquare, mateMark,
     rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY, identityForGame, libraryFlip,
     fullHdReferenceLayout, panelScale, panelGroupBounds, scalePanelGroup, movePanelGroup, createAccuracyNavigation,
     PANEL_DESIGNS, panelDesign, normalizePanelDesigns, UI_SETUPS, BUTTON_PREVIEW_VERSION,
     isComparableBuild, scoreText, createLibraryImport, trimLibrary, explainMove, explanationPv, gameStatistics,
+     createLibraryStore: options => createLibraryStore({...options, localOnly: true}),
     Engine: class { constructor() { throw Error('Unexpected real engine'); } },
     fetch: async () => { throw Error('Unexpected network access'); },
     requestAnimationFrame: () => 0, cancelAnimationFrame() {},

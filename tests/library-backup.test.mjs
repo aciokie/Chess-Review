@@ -74,10 +74,12 @@ test("a record whose id cannot be a string is still refused", () => {
   assert.equal(backupSummary(parseBackup(file({ library: incoming })).backup).games, 0);
 });
 
-test("mergeLibraries caps the result and replaceLibrary restores exactly", () => {
-  const incoming = [1, 2, 3, 4].map((n) => rec({ id: String(n), savedAt: n }));
-  assert.equal(mergeLibraries([], incoming, { limit: 2 }).library.length, 2);
-  assert.deepEqual(replaceLibrary(incoming, { limit: 3 }).library.map((r) => r.id), ["4", "3", "2"]);
+test("merge evicts only trusted non-owners; backup restore makes ownership unknown", () => {
+  const current = [1, 2, 3, 4].map((n) => rec({ id: String(n), savedAt: n, ownerStatus: "other" }));
+  assert.equal(mergeLibraries(current, [], { limit: 2 }).library.length, 2);
+  const restored = replaceLibrary(current, { limit: 3 }).library;
+  assert.deepEqual(restored.map((r) => r.id), ["4", "3", "2", "1"]);
+  assert.ok(restored.every(record => record.ownerStatus === "unknown"), "backup provenance is not trusted on this device");
   assert.deepEqual(replaceLibrary([null, "x", rec({ id: "z" })]).library.map((r) => r.id), ["z"]);
 });
 

@@ -29,7 +29,8 @@ import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns, migrateModernAccurac
 import { UI_SETUPS } from "./lib/ui-setups.js";
 import { BUTTON_PREVIEW_VERSION } from "./lib/button-preview.js";
 import { createLibraryImport } from "./lib/library-import.js";
-import { trimLibrary } from "./lib/library-capacity.js";
+import { LIBRARY_LIMIT } from "./lib/library-capacity.js";
+import { createLibraryStore, LIBRARY_REVISION_KEY, ANALYSIS_CACHE_LIMIT } from "./lib/library-store.js";
 
 // Development-only diagnostics for game identity / cache routing. Silent in production; enable by
 // opening the page with ?debug (analysis.html?debug#<job>) or setting globalThis.CHESS_REVIEW_DEBUG.
@@ -948,7 +949,8 @@ const S = {
   // Practice hint squares (the engine's best move) — shown after 3 failed attempts.
   practiceHint: null,
   // Library (left hover-sidebar): the saved games + the active sort/filter selection.
-  library: [], libSort: "history", libResult: "all", libType: "all",
+  library: [], libSort: "history", libResult: "all", libType: "all", libPage: 0,
+  libraryNotice: "", ownerStatus: "unknown", ownerSource: "unknown",
   // Reorganize mode (drag/resize panels) — off by default each load; the layout itself persists.
   reorganize: false,
 };
@@ -8022,8 +8024,7 @@ function finishPractice() {
 }
 // Mark the current game as solved in the library (after completing its practice).
 function markCurrentSolved() {
-  const id = currentGameId();
-  return updateLibrary((library) => library.map((rec) => rec.id === id ? { ...rec, solved: true } : rec));
+  return updateLibraryRecord(currentGameId(), {solved: true});
 }
 // Replay roll: step from the CURRENT position to `target`, forward or backward, playing the
 // move tick each step (lightweight renders only, so it stays snappy). Calls done() on arrival.
@@ -8313,14 +8314,18 @@ function canRestoreAnalysis(saved) {
 }
 
 /* ---------------- Library write protection ----------------
-   Every review tab shares one browserAPI.storage.local["library"]. If each tab read-modify-writes
-   its own (possibly stale) S.library, the tab that writes last silently erases the other tab's
-   game — and its favorites/solved flags. So ALL persistent library mutations go through this one
-   helper, which holds a single Web Lock across the whole read → mutate → write, and re-reads the
-   latest persisted list inside the lock instead of trusting S.library. */
+   Every review context shares the IndexedDB library repository. Per-record read/modify/write
+   transactions serialize durable game updates; the Web Lock here also sequences the corresponding
+   storage.local analysis-cache index and keeps stale sidebar snapshots from overwriting other tabs. */
 const LIBRARY_LOCK = "chess-review-library";
-const LIBRARY_MAX = 1000;                // retain the fork's larger local library cap
+const LIBRARY_MAX = LIBRARY_LIMIT;
+const ANALYSIS_CACHE_INDEX = "analysisCacheIndex:v1";
 let _libraryWriteQueue = Promise.resolve(); // fallback for environments without navigator.locks
+let _libraryRepository = null;
+function libraryRepository() {
+  if (!_libraryRepository) _libraryRepository = createLibraryStore({storage: browserAPI.storage.local, localOnly: VIEWPORT_PREVIEW});
+  return _libraryRepository;
+}
 // Storage is user-editable, and a half-written backup can leave a null or a bare value in the list.
 // One bad entry used to throw inside the library render and take the whole review with it - including
 // the sidebar you would repair it from - so every read is filtered here first.
@@ -8339,38 +8344,68 @@ const libraryImportHooks = {
   progress: () => ({pgn: S.pgn, completed: S.completed, total: S.total, analyzing: S.analyzing,
     error: S.analysisError, complete: !S.blank && !S.analysisError && completeAnalysis(S, S.total + 1)}),
   savedId: () => currentGameId(),
-  current: () => S.blank || !S.pgn ? null : {pgn: S.pgn, meta: {...S.meta}},
+  current: () => S.blank || !S.pgn ? null : {pgn: S.pgn, meta: {...S.meta}, ownerStatus: S.ownerStatus, ownerSource: S.ownerSource},
   openSaved: id => { const rec = S.library.find(game => game.id === id); return rec ? openLibraryGame(rec) : null; },
   restore: game => applyGame(game).catch(() => closeReviewGame()),
   closeGame: () => closeReviewGame(),
   setOpen: open => setLibraryOpen(open),
   now: () => Date.now(),
 };
-function updateLibrary(update, analysisWrites = {}) {
-  const commit = async () => {
-    const stored = await browserAPI.storage.local.get("library");
-    // `??` would accept a string or an object here, clean it to [] and then write that empty list
-    // back - erasing every saved game. Only a real array counts; a corrupted value falls back to the
-    // list this tab already has instead of wiping storage.
-    const current = cleanLibrary(Array.isArray(stored.library) ? stored.library : S.library);
-    const next = update(current);
-    // Keep the fork's 1000-game library size, but never evict favorites to make room.
-    const {library, dropped} = trimLibrary(next, LIBRARY_MAX);
-    // The heavy analysis (evals + engine lines) is stored under its own key so the library list
-    // stays light, and so re-opening a saved game can render instantly WITHOUT re-analyzing.
-    await browserAPI.storage.local.set({ ...analysisWrites, library });
-    if (dropped.length) await browserAPI.storage.local.remove(dropped.map((rec) => analysisCacheKey(rec.id)));
-    S.library = library;
+async function writeAnalysisCache(writes, droppedIds = []) {
+  const entries = Object.entries(writes || {}).filter(([key]) => key.startsWith("analysis:"));
+  const stored = await browserAPI.storage.local.get(ANALYSIS_CACHE_INDEX);
+  let index = Array.isArray(stored[ANALYSIS_CACHE_INDEX]) ? stored[ANALYSIS_CACHE_INDEX] : null;
+  if (!index) index = S.library.slice(0, ANALYSIS_CACHE_LIMIT).map((record, order) => ({id: record.id, usedAt: Number(record.savedAt) || Date.now() - order}));
+  const byId = new Map(index.filter(row => row && typeof row.id === "string").map(row => [row.id, row]));
+  for (const id of droppedIds) byId.delete(id);
+  const newest = Math.max(0, ...[...byId.values()].map(row => Number(row.usedAt) || 0));
+  const now = Math.max(Date.now(), newest + 1);
+  for (const [key] of entries) byId.set(key.slice("analysis:".length), {id: key.slice("analysis:".length), usedAt: now});
+  const ordered = [...byId.values()].sort((a, b) => b.usedAt - a.usedAt);
+  const keep = ordered.slice(0, ANALYSIS_CACHE_LIMIT), evicted = ordered.slice(ANALYSIS_CACHE_LIMIT).map(row => row.id);
+  await browserAPI.storage.local.set({...writes, [ANALYSIS_CACHE_INDEX]: keep});
+  const remove = [...new Set([...droppedIds, ...evicted])].filter(id => id && !keep.some(row => row.id === id));
+  if (remove.length) await browserAPI.storage.local.remove(remove.map(analysisCacheKey));
+}
+function withLibraryWriteLock(task) {
+  return navigator.locks?.request
+    ? navigator.locks.request(LIBRARY_LOCK, task)
+    : (_libraryWriteQueue = _libraryWriteQueue.catch(() => {}).then(task));
+}
+function updateLibraryRecord(id, patch) {
+  return withLibraryWriteLock(async () => {
+    const next = await libraryRepository().update(id, patch);
+    if (!next) return false;
+    const {pgn: _pgn, ...summary} = next;
+    S.library = S.library.map(record => record.id === id ? summary : record);
     renderLibrary();
-  };
-  // One named lock serializes read/modify/write across every tab of the extension origin. The
-  // in-context promise queue mirrors that ordering where navigator.locks is unavailable (tests,
-  // older runtimes) — no delays, no polling.
-  const task = navigator.locks?.request
-    ? navigator.locks.request(LIBRARY_LOCK, commit)
-    : (_libraryWriteQueue = _libraryWriteQueue.catch(() => {}).then(commit));
-  // true / false tells the review-save retry whether the write landed.
-  return task.then(() => true).catch((error) => { console.warn("library save failed", error); return false; });
+    return true;
+  }).then(() => true).catch(error => { console.warn("library save failed", error); return false; });
+}
+function saveLibraryReview(snapshot) {
+  return withLibraryWriteLock(async () => {
+    const result = await libraryRepository().save(snapshot.rec, snapshot.rec.pgn, {limit: LIBRARY_MAX});
+    if (result.dropped.length) await browserAPI.storage.local.remove(result.dropped.map(analysisCacheKey));
+    if (!result.record) {
+      await writeAnalysisCache({}, result.dropped);
+      S.library = S.library.filter(record => !result.dropped.includes(record.id));
+      S.libraryNotice = "This game wasn't saved: the library is full of owner or unidentified games, so none were deleted.";
+      renderLibrary();
+      return true;
+    }
+    const {pgn: _pgn, ...summary} = result.record;
+    S.library = [summary, ...S.library.filter(record => record.id !== summary.id && !result.dropped.includes(record.id))];
+    S.libraryNotice = "";
+    try { await writeAnalysisCache(snapshot.writes, result.dropped); }
+    catch (error) {
+      // The compact record and PGN are durable even if the bounded, regenerable analysis cache
+      // cannot be retained; reopening can re-analyse it instead of blocking the library save.
+      S.libraryNotice = "The game was saved, but its analysis cache could not be kept; reopening may re-analyze it.";
+      console.warn("[Chess Review] analysis cache was not retained", error);
+    }
+    renderLibrary();
+    return true;
+  }).then(saved => saved).catch(error => { console.warn("library save failed", error); return false; });
 }
 
 /* ---------------- Review-save protection (ported from upstream) ----------------
@@ -8410,11 +8445,7 @@ async function retryReviewSaves() {
 function persistReviewSnapshot(snapshot) {
   if (_savingReviewSnapshots.has(snapshot)) return _savingReviewSnapshots.get(snapshot);
   const pending = (async () => {
-    const saved = await updateLibrary((library) => {
-      const prev = library.find((game) => game.id === snapshot.id);
-      return [{ ...snapshot.rec, fav: !!prev?.fav, solved: snapshot.noMistakes || !!prev?.solved },
-        ...library.filter((game) => game.id !== snapshot.id)];
-    }, snapshot.writes);
+    const saved = await saveLibraryReview({ ...snapshot, rec: { ...snapshot.rec, solved: !!snapshot.noMistakes || !!S.library.find(game => game.id === snapshot.id)?.solved } });
     snapshot.failed = !saved;
     if (saved) _pendingReviewSaves.delete(snapshot.pendingKey);
     return saved;
@@ -8470,6 +8501,7 @@ function saveToLibrary() {
     };
     const rec = {
       id, savedAt: Date.now(), pgn: S.pgn, meta: S.meta || {},
+      ownerStatus: S.ownerStatus || "unknown", ownerSource: S.ownerSource || "unknown",
       meSide: S.meSide,
       myName: savedName(S.meSide), opName: savedName(opSide),
       myAcc: S.acc[S.meSide], opAcc: S.acc[opSide],
@@ -8521,7 +8553,10 @@ function saveToLibrary() {
 }
 async function openLibraryGame(rec) {
   if (rec.id === currentGameId()) return;   // already open
-  // Pull the stored analysis so the re-opened game shows up already analyzed (no re-run).
+  // PGNs are kept separately in IndexedDB; list rows stay compact and reopen fetches one game by id.
+  const storedRecord = await libraryRepository().get(rec.id).catch(() => null);
+  rec = storedRecord || rec;
+  // Pull the bounded analysis cache so a warm saved game opens instantly; a cache miss re-analyzes.
   let analysis = null;
   try { const s = await browserAPI.storage.local.get(analysisCacheKey(rec.id)); analysis = s[analysisCacheKey(rec.id)] || null; } catch {}
   // Switch in place — no page reload, no black flash. The sidebar stays open (it only closes when
@@ -8529,14 +8564,20 @@ async function openLibraryGame(rec) {
   // the Progress page does (lib/library-seat.js): a record saved from the opponent's seat opens facing
   // the tracked account, and everything else reproduces the exact perspective it was saved with.
   const flip = libraryFlip(rec, S.username);
-  applyGame({ pgn: rec.pgn, meta: { ...(rec.meta || {}), flip }, source: "library", analysis });
+  applyGame({ pgn: rec.pgn, ownerStatus: rec.ownerStatus, ownerSource: rec.ownerSource,
+    meta: { ...(rec.meta || {}), flip }, source: "library", analysis });
 }
 // Toggle a game's favorite flag and persist it.
 function toggleFav(id) {
-  return updateLibrary((library) => library.map((rec) => rec.id === id ? { ...rec, fav: !rec.fav } : rec));
+  return updateLibraryRecord(id, current => ({fav: !current.fav}));
 }
-// Apply the active sort + filters.
+// Apply the active sort + filters once per library snapshot. Navigation re-renders many panels; it
+// must not sort half a million summaries again on every board move.
+let _libRecordSource = null, _libRecordFilter = "", _libRecordValue = [];
+let _libTypeSource = null, _libTypeValue = [];
 function libRecords() {
+  const filterKey = JSON.stringify([S.libSort, S.libResult, S.libType]);
+  if (_libRecordSource === S.library && _libRecordFilter === filterKey) return _libRecordValue;
   let recs = S.library.slice();
   if (S.libResult !== "all") recs = recs.filter((r) => r.result === S.libResult);
   if (S.libType !== "all") recs = recs.filter((r) => r.type === S.libType);
@@ -8547,6 +8588,7 @@ function libRecords() {
   if (S.libSort === "accuracy") recs.sort((a, b) => (b.myAcc ?? -1) - (a.myAcc ?? -1));
   else if (S.libSort === "rating") recs.sort((a, b) => (b.opRating ?? -1) - (a.opRating ?? -1));
   else recs.sort((a, b) => b.savedAt - a.savedAt);
+  _libRecordSource = S.library; _libRecordFilter = filterKey; _libRecordValue = recs;
   return recs;
 }
 
@@ -8565,8 +8607,7 @@ async function rescanLibraryForBrilliants(onProgress) {
   if (S._rescanning) return { updated: 0, scanned: 0, skipped: 0, pending: 0, total: 0, busy: true };
   S._rescanning = true;
   try {
-    const stored = await browserAPI.storage.local.get("library");
-    const library = cleanLibrary(stored.library);
+    const library = cleanLibrary(await libraryRepository().listAll());
     // A record missing the per-side tallies was scanned by an older build, so re-process it too.
     const pending = library.filter((rec) => typeof rec.hasBrilliant !== "boolean"
       || typeof rec.brilliantCount !== "number" || typeof rec.myBrilliant !== "boolean");
@@ -8575,9 +8616,11 @@ async function rescanLibraryForBrilliants(onProgress) {
     for (let n = 0; n < pending.length; n++) {
       const rec = pending[n];
       try {
+        // PGNs are separate from the summary cursor; fetch only the game being rescanned.
+        const full = await libraryRepository().get(rec.id);
         // Rebuild the game and require the stored analysis to cover every position.
         // completeAnalysis' count is the number of positions (evals/bests length), NOT a literal.
-        const positions = buildPositions(rec.pgn || "");
+        const positions = buildPositions(full?.pgn || "");
         const key = analysisCacheKey(rec.id);
         const s = await browserAPI.storage.local.get(key);
         const saved = s[key] || null;
@@ -8610,7 +8653,14 @@ async function rescanLibraryForBrilliants(onProgress) {
       return !!f && (rec.hasBrilliant !== f.hasBrilliant || rec.brilliantCount !== f.brilliantCount || rec.myBrilliant !== f.myBrilliant);
     }).length;
     if (changed) {
-      await updateLibrary((lib) => lib.map((r) => flags.has(r.id) ? { ...r, ...flags.get(r.id) } : r));
+      for (const [id, patch] of flags) {
+        const current = library.find(record => record.id === id);
+        if (current && (current.hasBrilliant !== patch.hasBrilliant || current.brilliantCount !== patch.brilliantCount || current.myBrilliant !== patch.myBrilliant)) {
+          await libraryRepository().update(id, patch);
+        }
+      }
+      S.library = await libraryRepository().listAll();
+      renderLibrary();
     }
     return { updated: changed, scanned, skipped, pending: pending.length, total: library.length, busy: false };
   } finally {
@@ -8687,30 +8737,49 @@ function renderLibrary() {
   if (!UI.libList) return;
   const recs = libRecords();
   if (UI.libCount) UI.libCount.textContent = String(S.library.length);
-  // The sidebar is re-rendered after every save and every settings change, mostly with the same list.
-  // Compare the records the cards would be built from (by identity and the fields a card shows) and
-  // stop when nothing has changed, instead of rebuilding every card and its dropdowns.
-  const types = Array.from(new Set(S.library.map((r) => r.type).filter(Boolean)));
-  const libSig = JSON.stringify([S.libSort, S.libResult, S.libType, types, S.library.length,
-    recs.map((r) => [r.id, r.savedAt, r.fav, r.solved, r.hasBrilliant, r.myAcc, r.opAcc, r.result, r.myName, r.opName])]);
+  // A half-million records must never become a half-million DOM cards. Keep a strict 100-card page;
+  // navigation replaces the page instead of accumulating nodes as the user browses.
+  const pageSize = 100, pages = Math.max(1, Math.ceil(recs.length / pageSize));
+  S.libPage = Math.max(0, Math.min(pages - 1, S.libPage || 0));
+  const pageStart = S.libPage * pageSize, visible = recs.slice(pageStart, pageStart + pageSize);
+  if (_libTypeSource !== S.library) {
+    _libTypeSource = S.library;
+    _libTypeValue = Array.from(new Set(S.library.map((r) => r.type).filter(Boolean)));
+  }
+  const types = _libTypeValue;
+  const libSig = JSON.stringify([S.libSort, S.libResult, S.libType, types, S.library.length, recs.length, S.libPage,
+    visible.map((r) => [r.id, r.savedAt, r.fav, r.solved, r.hasBrilliant, r.myAcc, r.opAcc, r.result, r.myName, r.opName]), S.libraryNotice]);
   if (UI.libSig === libSig && UI.libList.firstChild) return;
   UI.libSig = libSig;
 
-  const setSort = (v) => { S.libSort = v; renderLibrary(); };
-  const setRes  = (v) => { S.libResult = v; renderLibrary(); };
-  const setType = (v) => { S.libType = v; renderLibrary(); };
+  const resetPage = () => { S.libPage = 0; renderLibrary(); };
+  const setSort = (v) => { S.libSort = v; resetPage(); };
+  const setRes  = (v) => { S.libResult = v; resetPage(); };
+  const setType = (v) => { S.libType = v; resetPage(); };
   UI.libControls.replaceChildren(
     libDropdown("Sort", S.libSort, [["history", "Most recent"], ["accuracy", "Highest accuracy"], ["rating", "Highest rating"], ["unsolved", "Unsolved"], ["favorite", "Favorites"], ["brilliant", "Brilliants"]], setSort),
     libDropdown("Result", S.libResult, [["all", "All results"], ["win", "Wins"], ["loss", "Losses"], ["draw", "Draws"]], setRes),
     libDropdown("Type", S.libType, [["all", "All types"], ...types.map((t) => [t, t])], setType),
   );
 
+  const children = [];
+  const capacityNotice = S.libraryNotice || (S.library.length > LIBRARY_MAX
+    ? `The library has ${S.library.length.toLocaleString()} protected owner or unidentified games, above the ${LIBRARY_MAX.toLocaleString()} soft limit. No such games were deleted.` : "");
+  if (capacityNotice) children.push(el("div", {class: "lib-cap-notice", role: "status"}, capacityNotice));
+  children.push(el("div", {class: "lib-cache-note"}, `Game records are kept; full analysis is cached for the ${ANALYSIS_CACHE_LIMIT.toLocaleString()} most recently saved games. Older games re-analyze when opened.`));
   if (!recs.length) {
-    UI.libList.replaceChildren(el("div", { class: "lib-empty" },
+    children.push(el("div", { class: "lib-empty" },
       S.library.length ? "No games match these filters." : "Analyzed games are saved here automatically. Analyze a game to start your library."));
-    return;
+  } else {
+    children.push(...visible.map(libCard));
+    if (pages > 1) children.push(el("div", {class: "lib-pagination", role: "navigation", "aria-label": "Library pages"},
+      el("button", {type: "button", class: "lib-more", disabled: S.libPage === 0,
+        onclick: () => { S.libPage--; renderLibrary(); }}, "Previous"),
+      el("span", {}, `Page ${S.libPage + 1} of ${pages} · ${pageStart + 1}–${pageStart + visible.length} of ${recs.length}`),
+      el("button", {type: "button", class: "lib-more", disabled: S.libPage >= pages - 1,
+        onclick: () => { S.libPage++; renderLibrary(); }}, "Next")));
   }
-  UI.libList.replaceChildren(...recs.map(libCard));
+  UI.libList.replaceChildren(...children);
 }
 
 /* ---------------- Navigation ---------------- */
@@ -9232,6 +9301,8 @@ async function applyGame(payload) {
   S.analyzing = true;
   S.pgn = payload.pgn;
   S.meta = payload.meta || {};
+  S.ownerStatus = payload.ownerStatus || (S.meta.playerKnown === true ? "owned" : "unknown");
+  S.ownerSource = payload.ownerSource || (S.ownerStatus === "owned" ? (S.meta.identitySource || "verified-identity") : "unknown");
   S.headers = parseHeaders(payload.pgn);
   S.clocks = parseClocks(payload.pgn);
   S.positions = buildPositions(payload.pgn);
@@ -9444,7 +9515,7 @@ async function resetLegacyZoom() {
     const [loadedPayload, store] = await Promise.all([loadJob(), browserAPI.storage.local.get(["settings", "username", "layout", "layoutMode", "layoutVersion", "library", PLAYER_HISTORY_KEY])]);
     // The identity resolver below may stamp the payload, so it is reassignable.
     let payload = loadedPayload;
-    S.library = cleanLibrary(store.library);
+    S.library = cleanLibrary(await libraryRepository().listAll());
     S.settings = { ...DEFAULT_SETTINGS, ...(store.settings || {}) };
     delete S.settings.learningTransition;
     const visualAssetsMigrated = migrateVisualAssetSettings(S.settings);
@@ -9517,8 +9588,11 @@ async function resetLegacyZoom() {
         players: { w: platformGame.white, b: platformGame.black },
         perspective: payload.meta && payload.meta.perspective,
       }, { extraNames: store.username ? [store.username] : [] });
-      payload = { ...payload, meta: { ...payload.meta, myName: identity.name, playerKnown: !!identity.name,
-        identitySource: identity.source } };
+      const ownerStatus = identity.name ? "owned"
+        : ["known-account-not-in-game", "signed-in-account-not-in-game"].includes(identity.reason) ? "other" : "unknown";
+      payload = { ...payload, ownerStatus, ownerSource: identity.source || identity.reason,
+        meta: { ...payload.meta, myName: identity.name, playerKnown: !!identity.name,
+          identitySource: identity.source } };
       // Without a typed handle the resolver is the only identity evidence, so its "not your game"
       // verdict must not be replaced by the history guess in S.username (saveToLibrary names the
       // analysed seat from it and the Progress page would claim a stranger's game).
@@ -9545,6 +9619,12 @@ async function resetLegacyZoom() {
       payload.analysis = saved;
     }
     buildUI();               // built once; switching games re-uses it (no full page reload)
+    if (!VIEWPORT_PREVIEW) browserAPI.storage.onChanged?.addListener((changes, area) => {
+      if (area !== "local" || !changes[LIBRARY_REVISION_KEY]
+        || libraryRepository().isOwnRevision(changes[LIBRARY_REVISION_KEY].newValue)) return;
+      libraryRepository().listAll().then(library => { S.library = cleanLibrary(library); renderLibrary(); })
+        .catch(error => console.warn("[Chess Review] library refresh failed", error));
+    });
     await applyGame(payload);
     // Two-phase load: now that initialization succeeded, remove the job data so it doesn't accumulate.
     const jobId = location.hash.replace(/^#/, "");

@@ -344,7 +344,7 @@
       storageBound = true;
       // A review saved while the page is open upgrades the estimate to the real numbers.
       try { api.storage?.onChanged?.addListener((changes, area) => {
-        if (area === "local" && changes.library) refresh(true);
+        if (area === "local" && (changes.libraryRevision || changes.library)) refresh(true);
       }); } catch { /* no storage events → the estimate simply stays */ }
     }
     entries.add({ button, card: null, getContext: options.getContext });

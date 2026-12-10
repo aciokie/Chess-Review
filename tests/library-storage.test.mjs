@@ -115,7 +115,7 @@ test('5: two tabs saving the same game id keep exactly one record', async t => {
 
 test('6: eviction still holds under concurrent writes', async t => {
   const { tabs: [a, b], store } = sharedTabs(t);
-  store.library = Array.from({ length: 1000 }, (_, i) => ({ id: String(i), savedAt: i }));
+  store.library = Array.from({ length: 1000 }, (_, i) => ({ id: String(i), savedAt: i, ownerStatus: 'other' }));
   store[analysisCacheKey('999')] = { old: true };
   store[analysisCacheKey('0')] = { retained: true };
   a.state.meta = { gameId: 'newA' };
@@ -215,6 +215,20 @@ test('16: the library sidebar and the Progress page seat a saved game the same w
   await a.call('openLibraryGame', mine);
   assert.equal(payload.meta.flip, true);
   assert.equal(payload.meta.flip, libraryFlip(mine, 'Ann'));
+});
+
+test('analysis caches are evicted independently while durable game records remain', async t => {
+  const a = app(t);
+  loadGame(a, '1. e4 e5');
+  a.replace('ANALYSIS_CACHE_LIMIT', 2);
+  for (const id of ['cache-a', 'cache-b', 'cache-c']) {
+    a.state.meta = {gameId: id};
+    await a.call('saveToLibrary');
+  }
+  assert.equal(a.store.library.length, 3);
+  assert.equal(a.store[analysisCacheKey('cache-a')], undefined);
+  assert.ok(a.store[analysisCacheKey('cache-b')]);
+  assert.ok(a.store[analysisCacheKey('cache-c')]);
 });
 
 test('15: a non-array stored library does not wipe the saved games', async t => {

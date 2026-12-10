@@ -35,10 +35,29 @@ try {
     await fs.writeFile(path.join(sourceDir,'smoke-client.js'), `
 import {browserAPI} from './browser-compat.js';
 import {Engine} from './engine/uci.js';
+import {createLibraryStore} from './lib/library-store.js';
 const report=data=>fetch(${JSON.stringify(endpoint)},{method:'POST',body:JSON.stringify({browser:${JSON.stringify(release.browser)},...data})});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 try {
   const results=[];
+  await browserAPI.storage.local.set({library:[{id:'legacy-smoke',pgn:'1. e4 *',savedAt:1,myName:'Owner',ownerStatus:'owned'}]});
+  const repository=createLibraryStore({storage:browserAPI.storage.local});
+  await repository.ready();
+  const legacy=await repository.get('legacy-smoke');
+  const summaryRows=await repository.listAll();
+  if(!legacy||legacy.pgn!=='1. e4 *'||legacy.ownerStatus!=='unknown')throw Error('Legacy migration lost data or trusted ownership without evidence');
+  if(summaryRows.some(row=>Object.hasOwn(row,'pgn')))throw Error('Library list materialized PGNs into summary rows');
+  const record={id:'store-smoke',savedAt:2,ownerStatus:'owned',myName:'Owner',opName:'Other'};
+  await repository.save(record,'1. e4 e5 *',{limit:2});
+  const roundTrip=await repository.get('store-smoke');
+  if(!roundTrip||roundTrip.pgn!=='1. e4 e5 *')throw Error('IndexedDB library round trip failed');
+  const rejected=await repository.save({id:'other-smoke',savedAt:3,ownerStatus:'other'},'1. d4 *',{limit:2});
+  if(rejected.record||await repository.get('other-smoke'))throw Error('A known non-owner game displaced a protected record');
+  const overflow=await repository.save({id:'owner-extra',savedAt:4,ownerStatus:'owned'},'1. c4 *',{limit:1});
+  if(!overflow.record||await repository.count()<3)throw Error('Protected owner records did not survive the soft cap');
+  await repository.remove(['legacy-smoke','store-smoke','owner-extra']);
+  await report({step:'library-store',migrated:legacy.ownerStatus,roundTrip:roundTrip.id,ownerFirst:true});
+
   for(const [key,file] of [['nnue','engine/stockfish-nnue.js'],['sf19lite','engine/stockfish-19-lite-single.js']]) {
     const engine=new Engine(file);
     try {
@@ -52,12 +71,26 @@ try {
     await browserAPI.storage.local.set({settings:{...(key==='sf19lite'?{enginePath:'sf19'}:{}),engineDepth:8,engineWorkers:1,depthBumped:true,sound:false,coachPlain:true},['job:'+id]:{pgn:'1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *',meta:{gameId:id},source:'pgn'}});
     const frame=document.createElement('iframe');frame.style='width:1680px;height:1000px';frame.src='analysis.html#'+id;document.body.append(frame);
     let saved;
-    for(let i=0;i<250;i++){await wait(100);saved=(await browserAPI.storage.local.get('analysis:'+id))['analysis:'+id];if(saved)break;}
+    // Exact SF19 scoring is depth 22, not the UI's picker depth; allow the real browser smoke to finish it.
+    for(let i=0;i<1200;i++){await wait(100);saved=(await browserAPI.storage.local.get('analysis:'+id))['analysis:'+id];if(saved)break;}
     if(!saved||saved.engineBuild!==key||saved.evals.length!==7||!saved.evals.every(Boolean))throw Error('Review did not complete with '+key+': '+frame.contentDocument?.body?.innerText?.slice(-1200));
+    const savedRecord=await repository.get(id);
+    if(!savedRecord||savedRecord.pgn!=='1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *')throw Error('Completed review was not saved in IndexedDB');
     const board=frame.contentDocument.querySelector('.board');if(!board)throw Error('Board missing');
     await report({step:'completed-review',key,positions:saved.evals.length,engineBuild:saved.engineBuild});
     frame.remove();
   }
+  const progressFrame=document.createElement('iframe');
+  progressFrame.src=browserAPI.runtime.getURL('progress.html');
+  document.body.append(progressFrame);
+  for(let i=0;i<100;i++){
+    await wait(100);
+    const view=progressFrame.contentDocument?.querySelector('#view');
+    if(view&&!view.querySelector('.skeleton')&&view.childElementCount)break;
+  }
+  const progressView=progressFrame.contentDocument?.querySelector('#view');
+  if(!progressView||progressView.querySelector('.skeleton')||!progressView.childElementCount)throw Error('Progress page did not render the IndexedDB library');
+  await report({step:'progress-page',rendered:true});
   await report({done:true,ok:true,results});
 } catch(e){await report({done:true,ok:false,error:e.stack});}
 `);

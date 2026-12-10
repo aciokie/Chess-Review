@@ -3,6 +3,8 @@
 // All the math lives in lib/progress.js so it can be unit-tested in Node; this file is only DOM.
 
 import { browserAPI } from "./browser-compat.js";
+import { createLibraryStore, LIBRARY_REVISION_KEY } from "./lib/library-store.js";
+import { LIBRARY_LIMIT } from "./lib/library-capacity.js";
 import { openAnalysisTab } from "./analyze-flow.js";
 import {
   progressPoints, summarizeProgress, openingReport, underperformingOpenings,
@@ -16,6 +18,8 @@ import {
   createBackup, parseBackup, mergeLibraries, replaceLibrary, backupSummary,
   restorableSettingsKeys, BACKUP_KEYS,
 } from "./lib/library-backup.js";
+
+const libraryStore = createLibraryStore({storage: browserAPI.storage.local});
 
 /* ---------------- tiny DOM helpers ---------------- */
 function el(tag, attrs = {}, ...kids) {
@@ -1016,15 +1020,16 @@ const recordById = () => new Map(library.map((r) => [r.id, r]));
 // Reopen a saved game in the analyzer, seated as the account this page reports on. ownGames re-points
 // a record saved from the opponent's seat at that account, so reopening from the raw record's flip
 // hint would seat the board as the other player and land a "move N" link on their view.
-function openGame(id, ply = null) {
-  const rec = recordById().get(id);
-  if (!rec || !rec.pgn) return;
-  const flip = libraryFlip(rec, username);
-  const meta = { ...(rec.meta || {}), flip };
-  // A move-level link lands the review on that position instead of the starting one. The review
-  // treats it as one-shot, so it never gets written back into the saved game.
+async function openGame(id, ply = null) {
+  const summary = recordById().get(id);
+  if (!summary) return;
+  const rec = await libraryStore.get(id);
+  if (!rec?.pgn) return;
+  const flip = libraryFlip(summary, username);
+  const meta = { ...(summary.meta || {}), flip };
+  // A move-level link lands on that position; stored summaries do not carry the larger PGN payload.
   if (ply != null) meta.startPly = ply;
-  openAnalysisTab({ pgn: rec.pgn, meta, source: "library" });
+  openAnalysisTab({ pgn: rec.pgn, meta, ownerStatus: summary.ownerStatus, ownerSource: summary.ownerSource, source: "library" });
 }
 
 // The name as the games this page reports on spell it, for the toolbar chip of an active opponent
@@ -1146,7 +1151,7 @@ for (const b of document.querySelectorAll(".tab")) {
 }
 
 /* ---------------- data tab: backup + restore ---------------- */
-const LIBRARY_MAX = 1000;   // mirrors analysis.js: the analyzer keeps the newest 1000 games
+const LIBRARY_MAX = LIBRARY_LIMIT;
 const LIBRARY_LOCK = "chess-review-library";
 const fmtDateTime = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(); };
 
@@ -1187,7 +1192,8 @@ function renderData() {
   const exportBtn = el("button", { class: "btn", onclick: async () => {
     say("Preparing ...");
     try {
-      const all = await browserAPI.storage.local.get(BACKUP_KEYS);
+      const all = await browserAPI.storage.local.get(BACKUP_KEYS.filter(key => key !== "library"));
+      all.library = await libraryStore.listAll({includePgn: true});
       const backup = createBackup(all);
       const name = `chess-review-backup-${new Date().toISOString().slice(0, 10)}.json`;
       download(name, JSON.stringify(backup, null, 2));
@@ -1205,18 +1211,19 @@ function renderData() {
       // Serialize under the analyzer's own library lock so a concurrent analysis tab cannot lose a
       // save, and re-read the library inside the lock before merging.
       const task = async () => {
-        const current = (await browserAPI.storage.local.get("library")).library;
+        const current = await libraryStore.listAll({includePgn: true});
         const merged = replace
           ? replaceLibrary(pending.data.library, { limit: LIBRARY_MAX })
           : mergeLibraries(current, pending.data.library, { limit: LIBRARY_MAX });
-        const writes = { library: merged.library };
+        await libraryStore.replaceAll(merged.library);
+        const writes = {};
         for (const key of keys) writes[key] = pending.data[key];
-        await browserAPI.storage.local.set(writes);
+        if (Object.keys(writes).length) await browserAPI.storage.local.set(writes);
         return merged;
       };
       const result = navigator.locks && navigator.locks.request
         ? await navigator.locks.request(LIBRARY_LOCK, task) : await task();
-      library = result.library;
+      library = cleanLibrary(await libraryStore.listAll());
       notice = replace
         ? `Restored ${result.library.length} games from the backup.`
         : `Merged the backup: ${result.added} new, ${result.updated} updated, ${result.unchanged} unchanged.`;
@@ -1248,20 +1255,22 @@ function renderData() {
 
 view.replaceChildren(skeleton());          // the read below is fast, but never show an empty page
 try {
-  const stored = await browserAPI.storage.local.get(["library", "username"]);
-  library = cleanLibrary(stored.library);
+  const [stored, records] = await Promise.all([
+    browserAPI.storage.local.get(["username"]), libraryStore.listAll(),
+  ]);
+  library = cleanLibrary(records);
   username = typeof stored.username === "string" ? stored.username.trim() : "";
 } catch { library = []; username = ""; }
 
-// The handle (and the library) can change while this page is open - the popup saves one, an analysis
-// tab saves games - so follow the storage instead of requiring a reload.
+// The handle and the IndexedDB library can change while this page is open. storage.onChanged carries
+// only a small revision signal; the actual records are fetched from the repository in a fresh read.
 try {
   browserAPI.storage.onChanged?.addListener((changes, area) => {
     if (area && area !== "local") return;
-    if (!changes || (!("username" in changes) && !("library" in changes))) return;
+    if (!changes || (!("username" in changes) && !(LIBRARY_REVISION_KEY in changes))) return;
     if (changes.username) username = typeof changes.username.newValue === "string" ? changes.username.newValue.trim() : "";
-    if (changes.library) library = cleanLibrary(changes.library.newValue);
-    render();
+    if (changes[LIBRARY_REVISION_KEY]) libraryStore.listAll().then(records => { library = cleanLibrary(records); render(); });
+    else render();
   });
 } catch { /* no onChanged in this runtime: the page picks both up on its next open */ }
 

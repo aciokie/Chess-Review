@@ -129,18 +129,25 @@ test('an invalid saved Engine depth falls back to a valid recommended import dep
   assert.ok([...depth.options].every(option => Number(option.value) >= 8 && Number(option.value) <= 22));
 });
 
-test('library capacity preserves every favorite, trims oldest unstarred first, and reports import displacement', () => {
-  assert.equal(LIBRARY_LIMIT, 1000);
-  const games = Array.from({length: 1003}, (_, i) => ({id: String(i), fav: i === 998 || i === 1002}));
-  const {library, dropped} = trimLibrary(games);
-  assert.equal(library.length, 1000);
-  assert.deepEqual(library.slice(-2).map(record => record.id), ['998', '1002']);
-  assert.deepEqual(dropped.map(record => record.id), ['999', '1000', '1001']);
-  assert.equal(importRoom(games), 998);
-  assert.equal(displacedBy(games, 5), 8);
-  assert.equal(importRoom([{fav: true}, {fav: true}], 2), 0);
-  const allFavorites = trimLibrary([{id: 'new'}, {id: 'a', fav: true}, {id: 'b', fav: true}], 2);
-  assert.deepEqual(allFavorites.library.map(record => record.id), ['new', 'a', 'b']);
+test('500k library capacity only evicts identified non-owner games and protects legacy/unknown rows', () => {
+  assert.equal(LIBRARY_LIMIT, 500000);
+  const games = [
+    {id: 'new-other', ownerStatus: 'other'},
+    {id: 'owner', ownerStatus: 'owned'},
+    {id: 'old-other', ownerStatus: 'other'},
+    {id: 'legacy', ownerStatus: 'unknown'},
+    {id: 'favorite-other', ownerStatus: 'other', fav: true},
+  ];
+  const {library, dropped, overLimit} = trimLibrary(games, 3);
+  assert.equal(library.length, 3);
+  assert.equal(overLimit, 0);
+  assert.deepEqual(dropped.map(record => record.id), ['old-other', 'new-other']);
+  assert.deepEqual(library.map(record => record.id), ['owner', 'legacy', 'favorite-other']);
+  assert.equal(importRoom(games, 3), 1, 'owner and unknown records are protected; a non-owner favorite can be displaced last');
+  assert.equal(displacedBy(games, 5, 3), 3);
+  const protectedOnly = trimLibrary([{id: 'owner', ownerStatus: 'owned'}, {id: 'legacy'}], 1);
+  assert.equal(protectedOnly.library.length, 2, 'preserve owner and unidentified games over the soft ceiling');
+  assert.equal(protectedOnly.overLimit, 1);
 });
 
 test('selected review depth is job-scoped and imported identity contains no perspective claim', () => {
@@ -149,6 +156,8 @@ test('selected review depth is job-scoped and imported identity contains no pers
   assert.equal(payload.meta.importDepth, 12);
   assert.equal(payload.meta.imported, true);
   assert.equal(payload.meta.playerKnown, false);
+  assert.equal(payload.ownerStatus, 'owned');
+  assert.equal(payload.ownerSource, 'explicit-import-account');
   assert.equal(payload.meta.myName, '');
   assert.equal('perspective' in payload.meta, false);
   assert.equal(payload.pgn.includes('[White "Opponent"]'), true);
@@ -226,6 +235,7 @@ test('a completed imported review persists through the protected library saver w
   S.pgn = pgn('Opponent', 'Player');
   S.meta = {gameId: 'saved-import', imported: true, playerKnown: false, myName: '', flip: true};
   S.username = 'TrackedHandle'; S.playerKnown = false; S.meSide = 'b';
+  S.ownerStatus = 'owned'; S.ownerSource = 'explicit-import-account';
   S.positions = a.call('buildPositions', S.pgn); S.total = S.positions.length - 1;
   S.evals = S.positions.map(() => ({cp: 0}));
   S.bests = S.positions.map(() => ({score: {cp: 0}, bestmove: 'e2e4', lines: []}));
@@ -236,6 +246,7 @@ test('a completed imported review persists through the protected library saver w
   assert.equal(record.id, 'saved-import');
   assert.equal(record.meta.imported, true);
   assert.equal(record.meta.playerKnown, false);
+  assert.equal(record.ownerStatus, 'owned', 'explicit import account proves ownership without claiming page identity');
   assert.equal('perspective' in record.meta, false);
   assert.notEqual(record.myName, 'TrackedHandle');
   assert.equal(a.store.username, undefined, 'saving imported games never writes account identity');

@@ -2028,6 +2028,12 @@ button.set-reset.inline { margin-top: 0; align-self: flex-start; padding: 3px 10
 .lib-dd-opt.sel { color: var(--accent); }
 .lib-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .lib-empty { color: var(--ink-3); font-size: 13px; line-height: 1.5; text-align: center; padding: 30px 16px; text-wrap: pretty; }
+.lib-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink-3); font-size: 11px; }
+.lib-more { flex: 0 0 auto; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--ink-2); font: inherit; cursor: pointer; }
+.lib-more:hover:not(:disabled) { color: var(--ink); border-color: var(--accent); }
+.lib-more:disabled { opacity: .45; cursor: default; }
+.lib-cap-notice { padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 8px; color: var(--ink-2); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); font-size: 12px; line-height: 1.45; }
+.lib-cache-note { color: var(--ink-3); font-size: 11px; line-height: 1.4; padding: 2px 3px; }
 .lib-card {
   position: relative;
   display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left;
