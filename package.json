@@ -8,9 +8,11 @@
   "scripts": {
     "build": "node scripts/package.mjs",
     "verify:engines": "node scripts/verify-engines.mjs",
+    "check:imports": "node scripts/check-imports.mjs",
     "lint": "node scripts/lint.mjs",
     "start:firefox": "web-ext run --target=firefox-desktop --source-dir=.",
     "start:chrome": "web-ext run --target=chromium --source-dir=.",
+    "pretest": "node scripts/check-imports.mjs",
     "test": "node --test tests/*.test.mjs",
     "perf": "node scripts/perf-audit.mjs",
     "test:browsers": "node scripts/browser-smoke.mjs",

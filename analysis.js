@@ -23,7 +23,7 @@ import { libraryFlip } from "./lib/library-seat.js";
 import { fullHdReferenceLayout, panelScale } from "./lib/full-hd-layout.js";
 import { panelGroupBounds, scalePanelGroup, movePanelGroup } from "./lib/panel-layout.js";
 import { createAccuracyNavigation } from "./lib/accuracy-navigation.js";
-import { compareEngines, comparisonLabel, scoreText } from "./lib/engine-comparison.js";
+import { compareEngines, scoreText } from "./lib/engine-comparison.js";
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns } from "./lib/panel-designs.js";
 import { UI_SETUPS } from "./lib/ui-setups.js";
 import { BUTTON_PREVIEW_VERSION } from "./lib/button-preview.js";
