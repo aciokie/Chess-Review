@@ -1,7 +1,8 @@
-import { readdir, readFile, writeFile, mkdir, rm, link } from 'node:fs/promises';
+import { readdir, readFile, writeFile, mkdir, rm, link, cp } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { packagePuzzles } from './package-puzzles.mjs';
 
 // web-ext lint always validates against Firefox, but the checked-in manifest is a hybrid:
 // Chrome's MV3 `background.service_worker` plus Firefox's event-page `background.scripts`,
@@ -26,6 +27,10 @@ async function stageDir(rel) {
     if (entry.isDirectory()) {
       await mkdir(to, { recursive: true });
       await stageDir(relPath);
+    } else if (relPath === path.join('data', 'learning', 'puzzles.json')) {
+      // Packaging rewrites the staged puzzle index, so copy this large source file
+      // instead of hardlinking it and risking changes to the maintained source.
+      await cp(path.join(root, relPath), to);
     } else {
       await link(path.join(root, relPath), to);
     }
@@ -38,6 +43,7 @@ await mkdir(stage);
 let code = 0;
 try {
   await stageDir('');
+  await packagePuzzles(stage);
   const manifest = JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8'));
   delete manifest.background?.service_worker;
   delete manifest.minimum_chrome_version;

@@ -29,14 +29,18 @@ export async function popup(t, { storage = {}, pager } = {}) {
   const dom = new JSDOM(html, { url: 'https://extension.test/popup.html', pretendToBeVisual: true });
   const win = dom.window;
   const store = structuredClone(storage), writes = [];
-  const calls = { fetches: [], opened: [], closed: 0, tabQueries: 0 };
+  const calls = { fetches: [], opened: [], closed: 0, tabQueries: 0, createdTabs: [] };
   const browserAPI = {
     storage: { local: {
       async get(key) { return typeof key === 'string' ? { [key]: store[key] } : { ...store }; },
       async set(values) { writes.push(structuredClone(values)); Object.assign(store, structuredClone(values)); },
       async remove(key) { for (const k of Array.isArray(key) ? key : [key]) delete store[k]; },
     } },
-    tabs: { query: async () => { calls.tabQueries++; return []; } },
+    tabs: {
+      query: async () => { calls.tabQueries++; return []; },
+      create: async options => { calls.createdTabs.push(options); return { id: calls.createdTabs.length }; },
+    },
+    runtime: { getURL: path => `chrome-extension://test/${path}` },
   };
   // The pager is the only network edge: tests decide what a fetch returns, or that it throws.
   const createRecentGamesPager = (user, site) => {

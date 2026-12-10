@@ -1,6 +1,6 @@
 # Privacy Policy — Chess Review
 
-_Last updated: 2026-11-17_
+_Last updated: 2026-12-10_
 
 Chess Review is a browser extension that reviews the chess games you play on
 **Chess.com** and **Lichess**. This policy explains exactly what the extension
@@ -21,6 +21,9 @@ service by the extension.** Sharing a game is an explicit user action described 
   engine, requests nothing beyond the game lookup described below, and is labelled
   as an estimate. If you have already reviewed that game, the preview shows your
   saved review's numbers instead.
+- **Learn with Chess Review** uses a bundled offline puzzle library, lessons and opening courses.
+  Puzzle solving and study run locally and do not send moves, answers or progress to Lichess,
+  Chess.com or a developer service.
 - To fetch a game you ask it to review, it calls the **public Chess.com and
   Lichess APIs** (for example to retrieve the PGN of the game by its id, or the
   games of the username you provide). These requests go directly from your
@@ -50,6 +53,8 @@ browser's `chrome.storage.local`:
   displayed review scores are calculated by the extension, not read from those fields.
 - A review preview is **not** stored: its estimate lives in memory and is discarded
   when the page closes (the game PGN it read may remain in the ordinary game cache).
+- Learn progress, puzzle rating and practice-run statistics are stored locally under
+  `learning:v1`, separately from the game Library, analysis records and engine settings.
 
 The cache, preferences, and computed analysis stay on your device. A public username
 or game ID is sent to the relevant chess platform when needed for a game lookup,
@@ -83,8 +88,8 @@ visits the chess platform named in the URL.
 
 ## Permissions
 
-- **`storage` / `unlimitedStorage`** — to save your preferences and the local
-  game cache described above.
+- **`storage` / `unlimitedStorage`** — to save your preferences, local game cache,
+  completed reviews and separate Learn progress described above.
 - **`activeTab`** — only when you click the extension or press its shortcut, to
   read the current tab's URL and detect the Chess.com / Lichess game to review.
 - **Host access to `chess.com` and `lichess.org`** — to add the review button to

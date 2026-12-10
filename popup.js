@@ -141,6 +141,20 @@ $("progressMode").addEventListener("click", async () => {
   }
 });
 
+$("learnMode").addEventListener("click", async () => {
+  const btn = $("learnMode");
+  btn.disabled = true;
+  setStatus("Opening Learn with Chess Review …");
+  try {
+    await browserAPI.tabs.create({ url: browserAPI.runtime.getURL("learn.html") });
+    window.close();
+  } catch (err) {
+    setStatus(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 $("analyzeManual").addEventListener("click", async () => {
   const btn = $("analyzeManual");
   const raw = $("manualInput").value.trim();

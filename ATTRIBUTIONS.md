@@ -51,6 +51,10 @@ Distributed by Lichess (lila); high-quality vector SVGs.
 - The Chess.com country id → flag mapping in `flags.js` was compiled by hand (`flag_map.csv`) and
   is original to this project.
 
+## Offline learning and puzzle content
+- **Puzzle source:** the [Lichess puzzle database](https://database.lichess.org/#puzzles), dedicated to the public domain under **CC0 1.0**. The bundled 50,000 puzzle records retain source identifiers and row hashes; the extraction, selection criteria, validation and archive details are documented in [`data/learning/SOURCES.md`](data/learning/SOURCES.md). The puzzle set is bundled and is not fetched during use.
+- **Lessons and opening courses:** instructional explanations and annotations ported from [T-Julsgaard/Chess-Review](https://github.com/T-Julsgaard/Chess-Review) under **GPL-3.0**. Opening move sequences are matched against the bundled offline `data/book.json` derived from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings), also CC0. Detailed provenance and validation notes are in [`data/learning/SOURCES.md`](data/learning/SOURCES.md).
+
 ## Move / board sounds
 - **Files:** `sounds/move-self.mp3`, `sounds/capture.mp3`, `sounds/Check.mp3`,
   `sounds/Castling.mp3`

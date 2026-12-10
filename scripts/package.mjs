@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { cmd } from 'web-ext';
 import './verify-engines.mjs';
+import {packagePuzzles} from './package-puzzles.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const artifactsDir = path.join(root, 'web-ext-artifacts');
@@ -17,6 +18,7 @@ const files = ['analysis.html', 'analysis.js', 'analyze-flow.js', 'background.js
   'browser-compat.js', 'button-preview-content.js', 'chesscom.js', 'content.js', 'content-button.css',
   'flags.js', 'gamecache.js', 'gameid.js', 'lichess-content.js', 'lichess.js', 'popup.html', 'popup.js',
   'preview.html', 'preview.js', 'progress.html', 'progress.js', 'recent-games.js', 'screen-preview.html', 'styles.css',
+  'learn.html', 'learn.js', 'learn.css',
   'LICENSE', 'ATTRIBUTIONS.md', 'THIRD_PARTY_NOTICES.md', 'PRIVACY.md', 'README.md', 'RELEASE.md'];
 const directories = ['backgrounds', 'data', 'engine', 'flags', 'icons', 'lib', 'pieces-img', 'sounds'];
 // Explicitly retain only the two selectable GPLv2+ piece sets.
@@ -73,6 +75,9 @@ for (const browser of ['chrome', 'firefox']) {
   // Fresh staging directories prevent stale or removed files from entering an update.
   const sourceDir = await mkdtemp(path.join(releaseDir, `${browser}-${manifest.version}-`));
   await copyInputs(snapshotDir, sourceDir, [...files, ...directories]);
+  // The readable source snapshot keeps the original 50k-puzzle JSON; only
+  // browser staging is split into bounded parser-friendly files.
+  const puzzleLibrary = await packagePuzzles(sourceDir);
   const target = structuredClone(manifest);
   if (browser === 'chrome') {
     delete target.browser_specific_settings;
@@ -93,7 +98,7 @@ for (const browser of ['chrome', 'firefox']) {
   const filename = `chess-review-${manifest.version}-${browser}.zip`;
   await cmd.build({ sourceDir, artifactsDir: releaseDir, filename, overwriteDest: false });
   const zip = path.join(releaseDir, filename);
-  results.push({ browser, sourceDir, zip, sha256: await sha256(zip), unpackedBytes: await size(sourceDir), zipBytes: (await stat(zip)).size });
+  results.push({ browser, sourceDir, zip, sha256: await sha256(zip), unpackedBytes: await size(sourceDir), zipBytes: (await stat(zip)).size, puzzleLibrary });
 }
 await writeFile(path.join(releaseDir, 'release-sizes.json'), JSON.stringify(results, null, 2) + '\n');
 const record = {

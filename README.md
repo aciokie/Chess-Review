@@ -50,6 +50,11 @@ rating. No account, no server, no manual PGN copying.
   settings, handle, layout and account history to a JSON file, then import it later or on
   another PC — either merged (games matched by id, the newer copy wins) or as a replacement.
   The large per-game analysis caches are not included; they rebuild when a game is reopened.
+- **Learn with Chess Review** (open it from the popup) includes 50,000 offline Lichess puzzles,
+  23 authored lessons, and 36 opening courses with 220 annotated variations. It also includes
+  adaptive puzzle practice, Time Attack, Knockout, ratings and local progress. Puzzle content is
+  bundled, so solving and studying it does not contact Lichess or another puzzle service. This is
+  separate from **Practice your mistakes**, which replays errors in a reviewed game.
 - **Stockfish 18 NNUE is the default**; **Stockfish 19 Full** is the strongest bundled
   build and **Stockfish 19 Lite** a compact alternative. All three are bundled locally
   and selectable in Settings → Engine.
@@ -76,6 +81,10 @@ remembered.
 To explore without a game, open the popup and select **Explore board**. Click or
 drag pieces to make legal moves. Use the move list, arrow keys, or Home/End to
 navigate. Making a different move replaces the continuation from that position.
+
+To study offline, open the popup and choose **Learn with Chess Review**. Browse puzzles,
+lessons and opening courses; your learning progress and puzzle rating stay in local browser
+storage. The bundled puzzle library works without a network connection.
 
 The opening dictionary is bundled offline and has no automatic downloads.
 Stockfish 19 Lite uses a smaller network than full Stockfish 19 and is not equivalent
