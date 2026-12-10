@@ -36,6 +36,7 @@ test('changing Workers from the slider keeps a finished review and still saves t
   input.value = '2';
   input.dispatchEvent(new a.dom.window.Event('input'));
   assert.equal(S.settings.engineWorkers, 2);
+  assert.equal(a.store.settings.engineWorkers, 2, 'the chosen worker count is persisted');
   assert.equal(S.bests, roots, 'completed scored roots are retained');
   assert.equal(S.evals, evals, 'completed evaluations are retained');
   assert.deepEqual(calls, [], 'changing worker capacity does not throw away a finished review');
