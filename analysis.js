@@ -22,6 +22,7 @@ import { libraryFlip } from "./lib/library-seat.js";
 import { fullHdReferenceLayout, panelScale } from "./lib/full-hd-layout.js";
 import { panelGroupBounds, scalePanelGroup, movePanelGroup } from "./lib/panel-layout.js";
 import { createAccuracyNavigation } from "./lib/accuracy-navigation.js";
+import { compareEngines, comparisonLabel, scoreText } from "./lib/engine-comparison.js";
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns } from "./lib/panel-designs.js";
 import { UI_SETUPS } from "./lib/ui-setups.js";
 import { BUTTON_PREVIEW_VERSION } from "./lib/button-preview.js";
@@ -456,6 +457,10 @@ const DEFAULT_SETTINGS = {
   // depth/lines), so results are unchanged — only the wall-clock is parallelized. Default ≈
   // (CPU cores − 1), capped at 4. Manual selections are respected.
   engineWorkers: engineWorkerCount(),
+  // Side-by-side engine comparison: which additional builds to compare against the user's chosen
+  // build on each position. Display-only — never scoring evidence. Empty array = off. Example:
+  // ["sf19full", "native19"] compares those two against whatever enginePath is set to.
+  comparisonBuilds: [],
   // Lines searched per position during the analysis batch. 1 = fastest (~2x faster than 2) and, per
   // the mpv1-vs-mpv2 study, tracks the reference values as well or better — so
   // the calibration is (re)built on MultiPV-1 evals to match. The runtime MultiPV MUST equal the mpv
@@ -481,6 +486,7 @@ const ENGINE_SETTING_KEYS = [
   "engineDepth", "classifyLines", "engineLines", "engineWorkers", "enginePath", "engineHash", "engineSkill", "ratingMode",
   "clsGood", "clsInacc", "clsBlunder", "clsClearAdv", "clsMistakeLoss", "clsMissTol",
   "accExcellent", "accGood", "accInacc", "accMiss", "accMistake", "accBlunder",
+  "comparisonBuilds",
 ];
 const ENGINE_BUILDS = {
   nnue: "engine/stockfish-nnue.js",
@@ -923,6 +929,11 @@ const S = {
   // "Play best moves from here": auto-walk that re-analyzes each position and plays the engine's
   // best move until mate/draw or the user takes over. Token invalidates an in-flight walk.
   bestWalkToken: 0, bestWalking: false,
+  // Side-by-side engine comparison: per-position results from other engine builds.
+  // Display-only — never scoring evidence. Keyed by ply index.
+  engineComparison: null,
+  // Which additional builds to compare against the user's chosen build. Empty = off.
+  comparisonBuilds: [],
   // Commentary coach: the loaded phrase bank (null = plain lines). _turnPly caches the game's
   // biggest-swing ply for the "turning point" line.
   coach: null, _turnPly: null,
@@ -5981,6 +5992,8 @@ function renderEngineCurrent() {
     const padFromCache = S.settings.engineLines > 1 && !panelReady && !!lines && lines.length < S.settings.engineLines;
     renderEngine(lines, padFromCache);
     requestPanelLines();
+    // Side-by-side engine comparison: display-only, never scoring evidence.
+    requestEngineComparison();
   }
 }
 // Live, on-demand search of the position you're viewing on the mainline, to fill the extra engine-
@@ -6043,6 +6056,62 @@ async function requestPanelLines() {
   // Only show it if we are still on the position that asked for it, on the same engine.
   if (generation !== S.liveEngineGeneration || S.idx !== i || S.analysisMode || activePos().fen !== fen) return;
   S._panelCache = { idx: i, fen, lines };
+  renderEngineCurrent();
+}
+
+/* ---------------- Side-by-side engine comparison ----------------
+   Runs the current position through additional engine builds purely for display — never scoring
+   evidence. Results are cached per position context so re-navigating is instant. Each comparison
+   engine is created on demand and terminated after use, so it never holds the engine pool or
+   blocks the scored review batch. */
+const COMPARISON_CACHE_MAX = 12;
+const comparisonCache = new Map();
+const comparisonPending = new Map();
+function comparisonContextKey(i, builds) {
+  const node = S.positions[i];
+  return JSON.stringify([node?.fen || "", searchHistory(S.positions, i), builds.join(","),
+    S.activeEngineBuild || S.settings.enginePath, S.settings.engineDepth]);
+}
+function comparisonCached(i, builds) {
+  const entry = comparisonCache.get(comparisonContextKey(i, builds));
+  return entry ? entry.results : null;
+}
+function rememberComparison(i, builds, results) {
+  if (!results) return;
+  const key = comparisonContextKey(i, builds);
+  comparisonCache.delete(key);
+  comparisonCache.set(key, { results });
+  while (comparisonCache.size > COMPARISON_CACHE_MAX) comparisonCache.delete(comparisonCache.keys().next().value);
+}
+async function requestEngineComparison() {
+  if (S.analyzing || S.analysisMode) return;
+  const builds = S.comparisonBuilds || [];
+  if (!builds.length) return;
+  const i = S.idx;
+  const stored = S.bests[i];
+  if (!stored || !stored.lines) return;
+  const fen = S.positions[i].fen;
+  if (terminalScore(fen)) return;
+  const cached = comparisonCached(i, builds);
+  if (cached) { S.engineComparison = cached; renderEngineCurrent(); return; }
+  const key = comparisonContextKey(i, builds);
+  let pending = comparisonPending.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const results = await compareEngines(fen, searchHistory(S.positions, i), builds, S.settings);
+      // Attach display names
+      results.forEach(r => { r.name = ENGINE_NAME[r.build] || r.build; });
+      rememberComparison(i, builds, results);
+      return results;
+    })();
+    comparisonPending.set(key, pending);
+    pending.catch(() => {}).finally(() => { if (comparisonPending.get(key) === pending) comparisonPending.delete(key); });
+  }
+  let results = null;
+  try { results = await pending; } catch { return; }
+  // Only show it if we are still on the same position.
+  if (S.idx !== i || S.analysisMode || activePos().fen !== fen) return;
+  S.engineComparison = results;
   renderEngineCurrent();
 }
 
@@ -6297,10 +6366,23 @@ function renderEngine(lines, padFromCache = false) {
     class: "engine-bestwalk" + (S.bestWalking ? " on" : ""),
     onclick: () => { if (S.bestWalking) { stopBestWalk(); renderControls(); renderEngineCurrent(); } else playBestMoves(); },
   }, S.bestWalking ? "■ Stop" : "▶ Play best moves from here");
+  // Side-by-side comparison: other engines' scores for the same position, display-only.
+  const compCells = S.engineComparison && S.engineComparison.length
+    ? S.engineComparison.map((r) => {
+        const val = r.error ? "⚠" : scoreText(r.score);
+        const mv = r.error ? "" : (r.bestmove ? " " + r.bestmove : "");
+        return el("span", { class: "engine-comp-cell",
+          title: r.error ? (r.name + ": " + r.error) : (r.name + ": " + val + (mv ? " → " + r.bestmove : "")) },
+          val + mv);
+      })
+    : null;
+  const comp = compCells ? el("div", { class: "engine-comparison" },
+    el("div", { class: "engine-comp-head" }, el("span", { class: "engine-comp-lbl" }, "Compare")),
+    ...compCells) : null;
   UI.engine.replaceChildren(el("div", { class: "panel" },
     el("div", { class: "panel-head" }, el("h3", {}, "Engine"),
       el("span", { class: "count" }, `${activeEngineName()} · depth ${S.settings.engineDepth}`)),
-    el("div", { class: "panel-body engine-body" }, el("div", { class: "engine-candidates" }, body), bestWalkBtn),
+    el("div", { class: "panel-body engine-body" }, el("div", { class: "engine-candidates" }, body), bestWalkBtn, comp),
   ));
   fitEnginePanel();
 }
