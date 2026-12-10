@@ -21,15 +21,11 @@ The upstream Learn workspace is a separate page/state store; it must not take ov
 | Full-HD automatic layout, Reorganize/group transforms, accuracy pages, graph designs, screen-size preview, modern settings, sound packs, identity, save retry, coach interaction, and review-rendering/performance work | Already present in the fork | Architecture and tests are documented in `AGENTS.md`. Port behavior only if an upstream change demonstrably improves it. |
 | Modern phase-accuracy report | Ported | `d28e1d0b`; corrected phase boundary in `0c70ce33`. |
 | Variation-analysis preview callback | Ported | `e10c73ca`. |
-| Learn workspace and offline puzzle content | Ported in `a0d37ca2`; free-analysis engine adapter is the current follow-up | Popup → standalone `learn.html`; 50,000 Lichess CC0 puzzles, lessons, opening courses, puzzle Elo/progress, Time Attack and Knockout. Solved puzzles can open display-only analysis on the selected engine with the review's fallback order; it never writes scoring evidence. It uses a separate `learning:v1` store. Package splitting keeps each browser JSON part bounded; source data remains intact. Existing review mistake practice and `#explore` remain separate. |
+| Learn workspace and offline puzzle content | Ported in `a0d37ca2` and `df4eb250` | Popup → standalone `learn.html`; 50,000 Lichess CC0 puzzles, lessons, opening courses, puzzle Elo/progress, Time Attack and Knockout. Solved puzzles can open display-only analysis on the selected engine with the review's fallback order; it never writes scoring evidence. It uses a separate `learning:v1` store. Package splitting keeps each browser JSON part bounded; source data remains intact. Existing review mistake practice and `#explore` remain separate. |
 | Exact promotion identity in review mistake practice | Fork-side correctness fix in `653d8e75` | A queen promotion can no longer pass when the stored answer promotes to another piece. |
 | Preserve completed review when Workers changes | Ported/adapted in `2ebba85d` | The finished review remains while the selected worker count is saved. |
-
-## In progress
-
-| Area | Benefit | Guardrails |
-|---|---|---|
-| Bulk import of a chosen range of historical games into the Library | Ported in the current slice | Uses the fork's recent-game pager, counts before review, deduplicates, previews time/capacity with fork-specific SF19 WASM/native priors and separate fast-estimate keys, preserves all favorites and the fork's 1,000-game cap, and runs each game through the normal protected save path. Import depth is job-scoped; imported games do not claim identity or enter player-history inference. The pinned sidebar stays visible until dismissed. Packaged-browser import smoke is now passing. |
+| Bulk import of a chosen range of historical games into the Library | Ported in `df4eb250` | Uses the fork's recent-game pager, counts before review, deduplicates, previews time/capacity with fork-specific SF19 WASM/native priors and separate fast-estimate keys, preserves all favorites and the fork's 1,000-game cap, and runs each game through the normal protected save path. Import depth is job-scoped; imported games do not claim identity or enter player-history inference. The pinned sidebar stays visible until dismissed. Packaged-browser import smoke is passing. |
+| Performance-band Accuracy overview | Ported in the current slice | Adds the upstream band-colored overall accuracy and estimated rating to the fork's detailed phase report while retaining its Opening/Middlegame/Endgame rows. Modern users migrate once; Original and prior phase choices remain available. The bands are display-only, with no scoring or evidence changes. |
 
 ## Remaining maintained upstream candidates
 

@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {PANEL_DESIGNS, migrateModernAccuracyDesign} from '../lib/panel-designs.js';
+import {app, loadGame} from './helpers/app.mjs';
+
+test('the banded accuracy overview is the display default; Original and prior phase views remain selectable', () => {
+  const design = PANEL_DESIGNS.find(item => item.panel === 'accuracy');
+  assert.equal(design.default, 'phases-band');
+  assert.deepEqual(design.versions.map(version => version.id), ['phases-band', 'pages', 'phases-modern', 'phases-modern-v2']);
+});
+
+test('banded overview adds overall scores and uses the same five performance bands without changing phase stats', t => {
+  const a = app(t), S = loadGame(a, '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6');
+  a.call('computeDerived'); a.call('buildUI'); a.call('renderAll');
+  const doc = a.dom.window.document;
+  S.settings.accuracyDesign = 'phases-band';
+  S.acc = {w: 95, b: 84};
+  a.call('renderStats');
+  const cards = () => [...doc.querySelectorAll('.acc-band-card')];
+  const categories = () => cards().map(card => card.dataset.phaseCategory);
+  assert.deepEqual(categories(), ['excellent', 'good']);
+  assert.deepEqual(cards().map(card => card.querySelector('.acc-band-score').textContent), ['95.0', '84.0']);
+  assert.deepEqual(cards().map(card => card.style.getPropertyValue('--score-color')),
+    ['var(--q-excellent)', 'var(--q-good)']);
+  assert.match(cards()[0].getAttribute('aria-label'), /excellent/i);
+  assert.ok(doc.querySelector('.acc-modern-grid'), 'the existing phase/stat overview remains present');
+
+  for (const [score, expected] of [[90, 'excellent'], [80, 'good'], [65, 'inacc'], [50, 'mistake'], [49, 'blunder']]) {
+    S.acc = {w: score, b: score}; a.call('renderStats');
+    assert.deepEqual(categories(), [expected, expected], `${score} accuracy uses ${expected}`);
+  }
+  S.acc = {w: null, b: 80}; a.call('renderStats');
+  assert.equal(cards()[0].hasAttribute('data-phase-category'), false, 'a missing score has no performance band');
+  S.acc = {w: NaN, b: 80}; a.call('renderStats');
+  assert.equal(cards()[0].querySelector('.acc-band-score').textContent, '—', 'non-finite scores render as missing');
+  S.analyzing = true; a.call('renderStats');
+  assert.ok(cards().every(card => !card.hasAttribute('data-phase-category')), 'pending results keep neutral player colors');
+  S.analyzing = false;
+
+  S.settings.accuracyDesign = 'phases-modern'; a.call('renderStats');
+  assert.equal(doc.querySelector('.acc-band-overview'), null, 'the earlier phase view remains unchanged');
+});
+
+test('unmodified Modern users migrate once; deliberate custom choices stay put', () => {
+  const modern = {uiSetup: 'modern', accuracyDesign: 'pages'};
+  assert.equal(migrateModernAccuracyDesign(modern), true);
+  assert.equal(modern.accuracyDesign, 'phases-band');
+  assert.equal(modern.modernAccuracyVersion, 1);
+  assert.equal(migrateModernAccuracyDesign(modern), false, 'the migration runs only once');
+
+  const custom = {uiSetup: 'custom', uiSetupBase: 'modern', accuracyDesign: 'pages'};
+  assert.equal(migrateModernAccuracyDesign(custom), false);
+  assert.equal(custom.accuracyDesign, 'pages');
+  const optedOut = {uiSetup: 'modern', accuracyDesign: 'phases-modern', modernAccuracyVersion: 1};
+  assert.equal(migrateModernAccuracyDesign(optedOut), false);
+  assert.equal(optedOut.accuracyDesign, 'phases-modern');
+});

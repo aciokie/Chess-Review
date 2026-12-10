@@ -24,7 +24,7 @@ import { fullHdReferenceLayout, panelScale } from "./lib/full-hd-layout.js";
 import { panelGroupBounds, scalePanelGroup, movePanelGroup } from "./lib/panel-layout.js";
 import { createAccuracyNavigation } from "./lib/accuracy-navigation.js";
 import { compareEngines, scoreText, isComparableBuild } from "./lib/engine-comparison.js";
-import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns } from "./lib/panel-designs.js";
+import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns, migrateModernAccuracyDesign } from "./lib/panel-designs.js";
 import { UI_SETUPS } from "./lib/ui-setups.js";
 import { BUTTON_PREVIEW_VERSION } from "./lib/button-preview.js";
 import { createLibraryImport } from "./lib/library-import.js";
@@ -5210,7 +5210,8 @@ function renderStats() {
   const opSide = S.meSide === "w" ? "b" : "w";
   const sides = [S.meSide, opSide];
   const design = panelDesign("accuracy", S.settings);
-  const phaseModern = design === "phases-modern" || design === "phases-modern-v2";
+  const phaseBand = design === "phases-band";
+  const phaseModern = phaseBand || design === "phases-modern" || design === "phases-modern-v2";
   const meAcc = S.acc[S.meSide], opAcc = S.acc[opSide];
   // The Elo model is fit to reference accuracy values, so feed it our best estimate of that number:
   // the accBias-corrected win%-based accuracy (same quantity the displayed accuracy uses in
@@ -5319,7 +5320,7 @@ function renderStats() {
         phaseLine(opSide)),
     );
   } else if (page === 0 && phaseModern) {
-    content = renderPhaseModernOverview(sides, S.analyzing);
+    content = renderPhaseModernOverview(sides, S.analyzing, phaseBand, phaseLine);
   } else if (page === 1) {
     content = quality;
   } else {
@@ -5327,7 +5328,7 @@ function renderStats() {
       ? "Stats appear when analysis finishes."
       : "No game statistics for this review.");
   }
-  UI.stats.replaceChildren(el("div", { class: "panel accuracy-panel accuracy-pages" },
+  UI.stats.replaceChildren(el("div", { class: "panel accuracy-panel accuracy-pages" + (phaseBand ? " accuracy-phase-band" : "") },
     // The button is always rendered (disabled while analyzing or already practicing) so the
     // header height never changes between states.
     el("div", { class: "panel-head acc-head" }, el("h3", {}, "Accuracy"),
@@ -5344,7 +5345,15 @@ function renderStats() {
 // defending, winning, punish, bounce-back, only-moves — each showing the side's accuracy and move
 // count, plus clock-based metrics below (think average/longest, pressure, quick, deep). Display-only;
 // never affects scoring or classification.
-function renderPhaseModernOverview(sides, analyzing) {
+function accuracyBandCategory(value) {
+  if (!Number.isFinite(value)) return null;
+  if (value >= 90) return "excellent";
+  if (value >= 80) return "good";
+  if (value >= 65) return "inacc";
+  if (value >= 50) return "mistake";
+  return "blunder";
+}
+function renderPhaseModernOverview(sides, analyzing, banded = false, phaseLine = null) {
   const rows = [];
   for (const side of sides) {
     const st = phaseModernStats(side);
@@ -5365,6 +5374,22 @@ function renderPhaseModernOverview(sides, analyzing) {
         accCell("Bounce-back", st.bounceBack, "Playing well right after making an error yourself."),
         accCell("Only move", st.onlyMove, "Found the move when the engine's first choice was 1+ pawn clearer than its second."))));
   }
+  const overall = banded ? el("div", { class: "acc-band-overview", role: "group", "aria-label": "Overall accuracy" },
+    ...sides.map(side => {
+      const value = S.acc[side], band = analyzing ? null : accuracyBandCategory(value);
+      const estimate = analyzing ? null : ratingEstimate(side);
+      const score = analyzing ? "…" : !Number.isFinite(value) ? "—" : value >= 100 ? "100" : value.toFixed(1);
+      const label = `${S.players[side].name}: ${score} accuracy` + (band ? `, ${categoryName(band)}` : "");
+      return el("div", { class: "acc-band-card", "data-phase-category": band, "aria-label": label,
+        style: band ? { "--score-color": QUALITY[band].color } : null },
+        el("span", { class: "acc-side " + side, "aria-hidden": "true" }),
+        el("span", { class: "acc-band-player" }, S.players[side].name),
+        el("strong", { class: "acc-band-score acc-val" }, score),
+        el("span", { class: "acc-band-label" }, "Overall accuracy"),
+        el("span", { class: "acc-band-rating" }, analyzing ? "≈ … Elo" : "≈ " + (estimate ?? "—") + " Elo"));
+    })) : null;
+  const phaseLines = banded && phaseLine ? el("div", { class: "acc-band-phases", "aria-label": "Accuracy by game phase" },
+    ...sides.map(side => phaseLine(side))) : null;
   const clk = sides.map(s => phaseModernStats(s).clock);
   const clockRow = (label, fn) => el("div", { class: "acc-modern-row" },
     el("span", { class: "acc-modern-label", title: "" }, label),
@@ -5381,6 +5406,8 @@ function renderPhaseModernOverview(sides, analyzing) {
       clockRow("Quick <5s", c => c.quick),
       clockRow("Deep >2× avg", c => c.deep)));
   return el("div", { class: "acc-modern" },
+    ...(overall ? [overall] : []),
+    ...(phaseLines ? [phaseLines] : []),
     ...rows,
     clockSection);
 }
@@ -6960,6 +6987,7 @@ function applyUiSetup(id) {
   if (!setup) return;
   S.settings.uiSetup = id;
   if (setup.designs) Object.assign(S.settings, setup.designs);
+  if (id === "modern") S.settings.modernAccuracyVersion = 1;
   browserAPI.storage.local.set({ settings: settingsForStorage() });
   UI.engineRenderKey = null;
   renderGraph(); renderMoves(); renderEngineCurrent(); renderEvalBar();
@@ -9356,12 +9384,14 @@ async function resetLegacyZoom() {
     migrateEngineSettings(S.settings);
     // Panel designs: unknown or retired ids migrate to a supported choice (upstream retires the same way).
     const designsMigrated = normalizePanelDesigns(S.settings);
+    // The banded overview adds overall scores to the Modern report; migrate only the uncustomized preset once.
+    const modernAccuracyMigrated = migrateModernAccuracyDesign(S.settings);
     // The Concepts feature was removed; drop its stored settings so an old save cannot revive it.
     let conceptsRemoved = false;
     for (const key of ["conceptsEnabled", "conceptGroups", "disabledConcepts", "conceptsView"]) {
       if (Object.hasOwn(S.settings, key)) { delete S.settings[key]; conceptsRemoved = true; }
     }
-    if (visualAssetsMigrated || designsMigrated || conceptsRemoved || S.settings.enginePath !== store.settings?.enginePath) {
+    if (visualAssetsMigrated || designsMigrated || modernAccuracyMigrated || conceptsRemoved || S.settings.enginePath !== store.settings?.enginePath) {
       await browserAPI.storage.local.set({ settings: settingsForStorage() });
     }
     delete S.settings.wrongSound; // older selectable mistake cues were removed

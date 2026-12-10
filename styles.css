@@ -876,6 +876,20 @@ button { font-family: inherit; cursor: pointer; }
 /* Phases-modern accuracy overview: rows of balanced/defending/winning/punish/bounce-back/only-moves
    plus clock-based metrics, scoped to .acc-modern so the classic page design is untouched. */
 .acc-modern { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.acc-band-overview { display: flex; flex-direction: column; gap: 6px; }
+.acc-band-card {
+  --score-color: var(--accent); min-width: 0; display: grid; grid-template-columns: 6px minmax(0, 1fr) auto auto;
+  align-items: center; gap: 4px 8px; padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--score-color) 35%, var(--line)); border-radius: 9px;
+  background: color-mix(in srgb, var(--score-color) 7%, var(--panel));
+}
+.acc-band-card .acc-side { grid-column: 1; width: 6px; height: 24px; border: 0; border-radius: 4px; background: var(--score-color); }
+.acc-band-player { grid-column: 2; min-width: 0; overflow: hidden; color: var(--ink-2); font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.acc-band-score { grid-column: 3; color: var(--score-color); font: 700 21px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.acc-band-label { display: none; }
+.acc-band-rating { grid-column: 4; color: var(--score-color); font: 600 9px/1.2 var(--font-mono); white-space: nowrap; }
+.acc-band-phases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.acc-band-phases .phase-line { margin: 0; min-width: 0; }
 .acc-modern-side { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .acc-modern-head { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 6px 10px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
 .acc-modern-side-name { font-size: 12px; font-weight: 700; color: var(--ink-2); text-align: right; }

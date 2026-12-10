@@ -207,11 +207,11 @@ test('rapid duplicate starts and wrong submissions create one active puzzle and 
 });
 
 function eloFrames(dom) {
-  const pending=new Map();let id=0;
+  const pending=new Map();let id=0,now=0;
   dom.window.requestAnimationFrame=fn=>{pending.set(++id,fn);return id;};
   dom.window.cancelAnimationFrame=key=>pending.delete(key);
-  const start=dom.window.performance.now();
-  return {pending,step(ms){const batch=[...pending.values()];pending.clear();batch.forEach(fn=>fn(start+ms));}};
+  Object.defineProperty(dom.window.performance,'now',{configurable:true,value:()=>now});
+  return {pending,step(ms){now+=ms;const batch=[...pending.values()];pending.clear();batch.forEach(fn=>fn(now));}};
 }
 
 test('live Elo counts up monotonically after a saved win and survives an intervening render',async t=>{
