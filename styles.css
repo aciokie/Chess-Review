@@ -58,6 +58,7 @@
   --ink-2:     #b8b4a8;
   --ink-3:     #807c70;
   --shadow:    0 1px 0 rgba(255,255,255,.02), 0 18px 40px -24px rgba(0,0,0,.8);
+  --soft-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 2px 6px -2px rgba(0,0,0,.35), 0 16px 36px -20px rgba(0,0,0,.75);
 }
 [data-theme="light"] {
   --bg:        #efeee7;
@@ -71,6 +72,7 @@
   --ink-2:     #6a6657;
   --ink-3:     #9a9684;
   --shadow:    0 1px 0 rgba(255,255,255,.6), 0 14px 34px -22px rgba(40,38,28,.45);
+  --soft-shadow: 0 1px 3px rgba(40,38,28,.08), 0 14px 32px -18px rgba(40,38,28,.32);
 }
 
 /* ---------- DENSITY ---------- */
@@ -203,6 +205,20 @@ button { font-family: inherit; cursor: pointer; }
 }
 .panel-head .count { margin-left: auto; color: var(--ink-3); font-size: 12px; }
 .panel-body { padding: var(--pad); }
+
+/* Soft cards (Engine + Accuracy): no hard outline, a gentle lift and a faint accent tint; headers are
+   small and quiet, and inner groups are tinted wells instead of boxed borders. */
+.panel.soft-card {
+  border-color: transparent;
+  border-radius: calc(var(--radius) + 4px);
+  background: color-mix(in oklab, var(--accent) 3%, var(--panel));
+  box-shadow: var(--soft-shadow);
+}
+.soft-card > .panel-head { border-bottom-color: transparent; padding-bottom: calc(var(--pad) * .3); gap: 8px; }
+.soft-card > .panel-head h3 { font-size: 10.5px; letter-spacing: .12em; color: var(--ink-3); }
+.soft-card > .panel-head .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 500 11px/1.4 var(--font-mono); color: var(--ink-3); cursor: default; }
+.stage .mod[data-mod="engine"] .soft-card.engine-focus .engine-focus-head { border-bottom-color: transparent; }
 
 /* ---------- BOARD COLUMN ---------- */
 .board-col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
@@ -724,6 +740,18 @@ button { font-family: inherit; cursor: pointer; }
 .panel-head .practice-btn:hover { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 24%, var(--panel-2)); }
 .panel-head .practice-btn:disabled { opacity: .45; cursor: default; border-color: var(--line); background: var(--panel-2); }
 .panel-head .practice-btn:disabled:hover { border-color: var(--line); background: var(--panel-2); }
+/* In a soft card the header actions are borderless tinted pills. */
+.soft-card > .panel-head :is(.practice-btn, .engine-bestwalk) {
+  flex: none; width: auto; margin: 0; padding: 3px 10px; border: 0; border-radius: 999px;
+  background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--ink);
+  font: 650 11px/1.5 var(--font-ui); white-space: nowrap;
+}
+.soft-card > .panel-head .practice-btn { margin-left: auto; }
+.soft-card > .panel-head .count + .engine-bestwalk { margin-left: 0; }
+.soft-card > .panel-head :is(.practice-btn, .engine-bestwalk):hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 28%, transparent); }
+.soft-card > .panel-head :is(.practice-btn, .engine-bestwalk):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.soft-card > .panel-head .practice-btn:disabled { border: 0; background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.soft-card > .panel-head .engine-bestwalk.on { color: #fff; background: var(--q-blunder); }
 
 /* ---------- REVIEW SUMMARY ---------- */
 .review {
@@ -879,20 +907,39 @@ button.gstat-jump:focus-visible { outline: 2px solid var(--accent); outline-offs
 /* Phases-modern accuracy overview: rows of balanced/defending/winning/punish/bounce-back/only-moves
    plus clock-based metrics, scoped to .acc-modern so the classic page design is untouched. */
 .acc-modern { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-.acc-band-overview { display: flex; flex-direction: column; gap: 6px; }
+/* Banded overview (the default): two soft score cards side by side, then one two-sided table. */
+.acc-modern.acc-band { gap: 10px; margin-top: 4px; }
+.acc-band-overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .acc-band-card {
-  --score-color: var(--accent); min-width: 0; display: grid; grid-template-columns: 6px minmax(0, 1fr) auto auto;
-  align-items: center; gap: 4px 8px; padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--score-color) 35%, var(--line)); border-radius: 9px;
-  background: color-mix(in srgb, var(--score-color) 7%, var(--panel));
+  --score-color: var(--ink-2); min-width: 0; display: flex; flex-direction: column; gap: 4px;
+  padding: 9px 10px 8px; border-radius: 12px;
+  background: color-mix(in oklab, var(--score-color) 11%, var(--panel-2));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--score-color) 14%, transparent);
 }
-.acc-band-card .acc-side { grid-column: 1; width: 6px; height: 24px; border: 0; border-radius: 4px; background: var(--score-color); }
-.acc-band-player { grid-column: 2; min-width: 0; overflow: hidden; color: var(--ink-2); font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.acc-band-score { grid-column: 3; color: var(--score-color); font: 700 21px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.acc-band-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.acc-band-player { min-width: 0; overflow: hidden; color: var(--ink-2); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.acc-band-main { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+.acc-band-score { color: var(--score-color); font: 750 24px/1 var(--font-mono); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .acc-band-label { display: none; }
-.acc-band-rating { grid-column: 4; color: var(--score-color); font: 600 9px/1.2 var(--font-mono); white-space: nowrap; }
-.acc-band-phases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.acc-band-phases .phase-line { margin: 0; min-width: 0; }
+.acc-band-rating { color: var(--ink-3); font: 600 10px/1.2 var(--font-mono); white-space: nowrap; cursor: default; }
+.acc-band-card .phase-line { margin-top: 2px; padding-top: 5px; gap: 2px; border-top: 1px solid color-mix(in oklab, var(--score-color) 16%, transparent); }
+.acc-band-card .phase-cell i { font-size: 8.5px; }
+.acc-band-card .phase-cell b { font-size: 12px; }
+.acc-band-card .phase-cell .phase-elo { font-size: 9px; }
+/* Two-sided comparison: player one | measure | player two, no boxes, just quiet rows. */
+.acc-modern .acc-cmp { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px 7px; border-radius: 12px;
+  background: color-mix(in oklab, var(--ink) 3.5%, transparent); }
+.acc-cmp-head { display: grid; grid-template-columns: 8px 1fr 8px; align-items: center; gap: 8px; padding: 3px 2px 4px;
+  font: 700 9.5px/1.2 var(--font-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); text-align: center; }
+.acc-cmp-head:not(:first-child) { margin-top: 6px; }
+.acc-cmp-row { display: grid; grid-template-columns: minmax(38px, 1fr) minmax(0, 1.6fr) minmax(38px, 1fr); align-items: center;
+  gap: 6px; min-height: 22px; padding: 0 2px; border-radius: 6px; cursor: default; }
+.acc-cmp-row:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.acc-cmp-l { color: var(--ink-3); font-size: 11.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-cmp-v { font: 600 12.5px/1 var(--font-mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.acc-cmp-v.right { text-align: right; }
+.acc-cmp-v.lead { color: var(--ink); font-weight: 750; }
+.acc-cmp-empty { margin: 2px 0 4px; color: var(--ink-3); font-size: 11.5px; text-align: center; }
 .acc-modern-side { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .acc-modern-head { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 6px 10px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
 .acc-modern-side-name { font-size: 12px; font-weight: 700; color: var(--ink-2); text-align: right; }
@@ -903,6 +950,12 @@ button.gstat-jump:focus-visible { outline: 2px solid var(--accent); outline-offs
 .acc-modern-value { font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--ink); text-align: center; }
 .acc-modern-count { font-size: 11px; color: var(--ink-3); text-align: right; font-family: var(--font-mono); }
 .acc-modern-clock { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: 6px; }
+/* Soft card: the other accuracy designs' boxes become tinted wells, rules become hairline tints. */
+.soft-card :is(.acc-modern-side, .acc-modern-clock) { border: 0; border-radius: 12px; background: color-mix(in oklab, var(--ink) 3.5%, transparent); }
+.soft-card .acc-modern-head { background: transparent; border-bottom: 0; }
+.soft-card .acc-modern-row { border-bottom-color: color-mix(in oklab, var(--ink) 5%, transparent); }
+.soft-card .gstats { border-top-color: color-mix(in oklab, var(--ink) 7%, transparent); }
+.soft-card .acc-navigation { border-color: transparent; background: color-mix(in oklab, var(--ink) 4%, transparent); }
 .acc-q-dials, .acc-dials { display: grid; gap: 10px; }
 .qbreak-toggle {
   margin-top: 4px; width: 100%; display: grid; place-items: center;
@@ -1106,6 +1159,16 @@ button.gstat-jump:focus-visible { outline: 2px solid var(--accent); outline-offs
 .engine-motif[data-type="overload"] { color: #5d4037; border-color: #5d4037; }
 .engine-motif[data-type="deflection"] { color: #37474f; border-color: #37474f; }
 .engine-motif[data-type="decoy"] { color: #607d8b; border-color: #607d8b; }
+/* Inside the soft card: tinted wells instead of boxes, and motifs as filled chips in their own colour. */
+.soft-card :is(.engine-comparison, .engine-motifs) {
+  border: 0; border-radius: 10px; padding: 6px 8px;
+  background: color-mix(in oklab, var(--ink) 3.5%, transparent);
+}
+.soft-card .engine-motif { border-color: transparent; border-radius: 999px; padding: 2px 9px;
+  background: color-mix(in oklab, currentColor 13%, transparent); }
+.soft-card .engine-motif:hover { background: color-mix(in oklab, currentColor 22%, transparent); }
+[data-theme="dark"] .soft-card .engine-motif { filter: brightness(1.5) saturate(.85); }
+.soft-card .engine-line { border-bottom-color: color-mix(in oklab, var(--ink) 6%, transparent); }
 
 /* ---------- EVAL GRAPH ---------- */
 .evalgraph { position: relative; }
@@ -1461,7 +1524,6 @@ button.gstat-jump:focus-visible { outline: 2px solid var(--accent); outline-offs
 .mod[data-mod="engine"] .panel-head { flex: none; flex-wrap: wrap; }
 .mod[data-mod="engine"] .panel .engine-body { flex: none; height: auto; overflow: visible; }
 .engine-body > * { flex-shrink: 0; }
-.mod[data-mod="engine"] .engine-bestwalk { white-space: normal; }
 .mod .moves-panel .ml-scroll { max-height: none; overflow: visible; }
 .mod:not([data-mod="board"]):not([data-mod="controls"]) > .mod-inner > div { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 

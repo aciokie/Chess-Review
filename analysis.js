@@ -2159,6 +2159,7 @@ function phaseModernStats(side, state = S) {
       deep: clockN ? deepN / clockN * 100 : null,
     },
     n: buckets.balanced.length + buckets.defending.length + buckets.winning.length,
+    counts: Object.fromEntries(Object.entries(buckets).map(([key, list]) => [key, list.length])),
   };
 }
 // A move grade that counts as "punishing" the opponent (Excellent or better).
@@ -3357,6 +3358,13 @@ function activeEngineName() {
   }
   // Flag a fallback explicitly so it's obvious the chosen build isn't the one in use.
   return (S.engineFallbackBuild && S.engineFallbackBuild !== S.settings.enginePath) ? `${name} (fallback)` : name;
+}
+// The engine panel's header line: the same build (fallback flag included), short enough for one row.
+// The full name stays in the tooltip.
+function engineHeaderText() {
+  const name = activeEngineName().replace(/^Stockfish\s*/, "SF").replace(/\s*\((Native)\)/, " Native")
+    .replace(/\s*\(fallback\)$/, " · fallback");
+  return `${name} · d${S.settings.engineDepth}`;
 }
 
 // Shared on-demand engine for the lightweight extras (threat preview + practice judging),
@@ -5205,6 +5213,22 @@ function setAccuracyPage(page, focus = false) {
 }
 // The retained navigation rail is created once and only synced afterwards, so result updates do not
 // reset its painted position (upstream's createAccuracyNavigation).
+// The banded overview's two-sided rows (display-only; the values come from phaseModernStats).
+const ACC_SITUATIONS = [
+  ["balanced", "Balanced", "Position within ±1 pawn — neither side clearly ahead."],
+  ["defending", "Defending", "Starting the move at least 1 pawn behind."],
+  ["winning", "Winning", "Starting the move at least 1 pawn ahead."],
+  ["punish", "Punish", "Replying well right after the opponent made a mistake."],
+  ["bounceBack", "Bounce-back", "Playing well right after making an error yourself."],
+  ["onlyMove", "Only move", "Found the move when the engine's first choice was 1+ pawn clearer than its second."],
+];
+const ACC_CLOCK = [
+  ["thinkAvg", "Avg think", v => v.toFixed(1) + "s", "Average time spent per move."],
+  ["thinkLongest", "Longest think", v => (v < 10 ? v.toFixed(1) : Math.round(v)) + "s", "The longest single think."],
+  ["pressure", "Low time", v => Math.round(v) + "%", "Share of moves played with under a tenth of the starting time left."],
+  ["quick", "Quick <5s", v => Math.round(v) + "%", "Share of moves played in under five seconds."],
+  ["deep", "Deep >2× avg", v => Math.round(v) + "%", "Share of moves that took more than twice the running average think."],
+];
 function accuracyPager() {
   accuracyNavigation ||= createAccuracyNavigation({ doc: document, el, names: ACCURACY_PAGES,
     select: (page, focus = false) => setAccuracyPage(page, focus),
@@ -5239,7 +5263,7 @@ function renderStats() {
     const cfg = cls && QUALITY[cls];
     const ev = activeEval();
     const evTxt = ev ? evalText(ev) : "—";
-    UI.stats.replaceChildren(el("div", { class: "panel" },
+    UI.stats.replaceChildren(el("div", { class: "panel soft-card" },
       el("div", { class: "panel-head" }, el("h3", {}, "Position")),
       el("div", { class: "panel-body" },
         el("div", { class: "acc-row" },
@@ -5395,15 +5419,16 @@ function renderStats() {
       ? "Stats appear when analysis finishes."
       : "No game statistics for this review.");
   }
-  UI.stats.replaceChildren(el("div", { class: "panel accuracy-panel accuracy-pages" + (phaseBand ? " accuracy-phase-band" : "") },
+  UI.stats.replaceChildren(el("div", { class: "panel soft-card accuracy-panel accuracy-pages" + (phaseBand ? " accuracy-phase-band" : "") },
     // The button is always rendered (disabled while analyzing or already practicing) so the
-    // header height never changes between states.
+    // header height never changes between states. The page rail below already marks the page.
     el("div", { class: "panel-head acc-head" }, el("h3", {}, "Accuracy"),
-      el("span", { class: "acc-page-count" }, (page + 1) + " / " + ACCURACY_PAGES.length),
-      el("button", { class: "practice-btn", disabled: S.analyzing || !!S.practice, title: "Replay the game and re-solve every mistake you made", onclick: startPractice }, "Practice your mistakes")),
+      el("button", { type: "button", class: "practice-btn", disabled: S.analyzing || !!S.practice,
+        title: "Practice your mistakes: replay the game and re-solve every mistake you made",
+        "aria-label": "Practice your mistakes", onclick: startPractice }, "Practice")),
     accuracyPager(),
     el("div", { class: "panel-body acc-page", id: "accuracy-page", role: "tabpanel", tabindex: 0 },
-      page === 0 && !phaseModern ? null : players,
+      page === 0 && (!phaseModern || phaseBand) ? null : players,
       content),
   ));
   statsRefs = S.analyzing ? { expanded: S.qbreakExpanded, page, rows } : null;
@@ -5420,7 +5445,55 @@ function accuracyBandCategory(value) {
   if (value >= 50) return "mistake";
   return "blunder";
 }
+// The default (banded) overview, condensed: one score card per player carrying the score, the Elo
+// estimate and the phase line, then ONE two-sided table for the situations and the clock. Rows with no
+// data for either player are left out once the review is done, so an empty measure costs no space.
+function renderBandOverview(sides, stats, analyzing, phaseLine) {
+  const cards = el("div", { class: "acc-band-overview", role: "group", "aria-label": "Overall accuracy" },
+    ...sides.map(side => {
+      const value = S.acc[side], band = analyzing ? null : accuracyBandCategory(value);
+      const estimate = analyzing ? null : ratingEstimate(side);
+      const score = analyzing ? "…" : !Number.isFinite(value) ? "—" : value >= 100 ? "100" : value.toFixed(1);
+      const label = `${S.players[side].name}: ${score} accuracy` + (band ? `, ${categoryName(band)}` : "");
+      return el("div", { class: "acc-band-card", "data-phase-category": band, "aria-label": label,
+        style: band ? { "--score-color": QUALITY[band].color } : null },
+        el("div", { class: "acc-band-top" },
+          el("span", { class: "acc-side " + side, "aria-hidden": "true" }),
+          el("span", { class: "acc-band-player", title: S.players[side].name }, S.players[side].name)),
+        el("div", { class: "acc-band-main" },
+          el("strong", { class: "acc-band-score acc-val", onmouseenter: (e) => showInfoTip(e.currentTarget, "Accuracy", ACCURACY_INFO), onmouseleave: hideQTip }, score),
+          el("span", { class: "acc-band-label" }, "Overall accuracy"),
+          el("span", { class: "acc-band-rating", onmouseenter: (e) => showInfoTip(e.currentTarget, "Estimated Elo", eloInfoText()), onmouseleave: hideQTip },
+            analyzing ? "≈ … Elo" : "≈ " + (estimate ?? "—") + " Elo")),
+        phaseLine ? phaseLine(side) : null);
+    }));
+  const pct = v => v == null ? "–" : v.toFixed(0) + "%";
+  const cell = (c, i, lead) => el("span", { class: "acc-cmp-v" + (i ? " right" : "") + (lead === i ? " lead" : ""),
+    title: `${S.players[sides[i]].name}: ${c.title || ""}`.trim() }, c.text);
+  const row = (label, tip, cells, lead = null) => el("div", { class: "acc-cmp-row", title: tip },
+    cell(cells[0], 0, lead), el("span", { class: "acc-cmp-l" }, label), cell(cells[1], 1, lead));
+  const better = (a, b) => a == null || b == null || a === b ? null : a > b ? 0 : 1;
+  const situationRows = ACC_SITUATIONS
+    .filter(([key]) => analyzing || stats.some(st => st[key] != null))
+    .map(([key, label, tip]) => row(label, tip, stats.map(st => ({
+      text: analyzing ? "·" : pct(st[key]),
+      title: `${tip} ${st.counts?.[key] || 0} move${st.counts?.[key] === 1 ? "" : "s"}.`,
+    })), analyzing ? null : better(stats[0][key], stats[1][key])));
+  const clockRows = analyzing ? [] : ACC_CLOCK
+    .filter(([key]) => stats.some(st => st.clock[key] != null))
+    .map(([key, label, fmt, tip]) => row(label, tip, stats.map(st => ({ text: st.clock[key] == null ? "–" : fmt(st.clock[key]), title: tip }))));
+  const head = (title) => el("div", { class: "acc-cmp-head" },
+    el("span", { class: "acc-side " + sides[0], "aria-hidden": "true" }),
+    el("span", {}, title),
+    el("span", { class: "acc-side " + sides[1], "aria-hidden": "true" }));
+  const table = el("div", { class: "acc-cmp acc-modern-grid", role: "group", "aria-label": "Accuracy by situation and clock use" },
+    head("By situation"),
+    ...(situationRows.length ? situationRows : [el("p", { class: "acc-cmp-empty" }, "No scored decisions to group yet.")]),
+    clockRows.length ? head("On the clock") : null, ...clockRows);
+  return el("div", { class: "acc-modern acc-band" }, cards, table);
+}
 function renderPhaseModernOverview(sides, analyzing, banded = false, phaseLine = null) {
+  if (banded) return renderBandOverview(sides, sides.map(side => phaseModernStats(side)), analyzing, phaseLine);
   const rows = [];
   for (const side of sides) {
     const st = phaseModernStats(side);
@@ -5441,22 +5514,6 @@ function renderPhaseModernOverview(sides, analyzing, banded = false, phaseLine =
         accCell("Bounce-back", st.bounceBack, "Playing well right after making an error yourself."),
         accCell("Only move", st.onlyMove, "Found the move when the engine's first choice was 1+ pawn clearer than its second."))));
   }
-  const overall = banded ? el("div", { class: "acc-band-overview", role: "group", "aria-label": "Overall accuracy" },
-    ...sides.map(side => {
-      const value = S.acc[side], band = analyzing ? null : accuracyBandCategory(value);
-      const estimate = analyzing ? null : ratingEstimate(side);
-      const score = analyzing ? "…" : !Number.isFinite(value) ? "—" : value >= 100 ? "100" : value.toFixed(1);
-      const label = `${S.players[side].name}: ${score} accuracy` + (band ? `, ${categoryName(band)}` : "");
-      return el("div", { class: "acc-band-card", "data-phase-category": band, "aria-label": label,
-        style: band ? { "--score-color": QUALITY[band].color } : null },
-        el("span", { class: "acc-side " + side, "aria-hidden": "true" }),
-        el("span", { class: "acc-band-player" }, S.players[side].name),
-        el("strong", { class: "acc-band-score acc-val" }, score),
-        el("span", { class: "acc-band-label" }, "Overall accuracy"),
-        el("span", { class: "acc-band-rating" }, analyzing ? "≈ … Elo" : "≈ " + (estimate ?? "—") + " Elo"));
-    })) : null;
-  const phaseLines = banded && phaseLine ? el("div", { class: "acc-band-phases", "aria-label": "Accuracy by game phase" },
-    ...sides.map(side => phaseLine(side))) : null;
   const clk = sides.map(s => phaseModernStats(s).clock);
   const clockRow = (label, fn) => el("div", { class: "acc-modern-row" },
     el("span", { class: "acc-modern-label", title: "" }, label),
@@ -5472,11 +5529,7 @@ function renderPhaseModernOverview(sides, analyzing, banded = false, phaseLine =
       clockRow("Pressure <10s", c => c.pressure),
       clockRow("Quick <5s", c => c.quick),
       clockRow("Deep >2× avg", c => c.deep)));
-  return el("div", { class: "acc-modern" },
-    ...(overall ? [overall] : []),
-    ...(phaseLines ? [phaseLines] : []),
-    ...rows,
-    clockSection);
+  return el("div", { class: "acc-modern" }, ...rows, clockSection);
 }
 }
 
@@ -6050,12 +6103,12 @@ function focusedEnginePanel(content, { locked = false, playable = false } = {}) 
     disabled: locked || (!playable && !S.bestWalking),
     "aria-label": S.bestWalking ? "Stop playing best moves" : "Play best moves from this position",
     onclick: () => { if (S.bestWalking) { stopBestWalk(); renderControls(); renderEngineCurrent(); } else playBestMoves(); },
-  }, minimal ? (S.bestWalking ? "■" : "▶") : S.bestWalking ? "■ Stop" : "▶ Play best moves from here");
-  const panel = el("div", { class: "panel engine-focus" + (minimal ? " engine-minimal" : ""),
+  }, minimal ? (S.bestWalking ? "■" : "▶") : S.bestWalking ? "■ Stop" : "▶ Play best moves");
+  const panel = el("div", { class: "panel soft-card engine-panel engine-focus" + (minimal ? " engine-minimal" : ""),
     "data-design": minimal ? "minimal" : "focus", "aria-label": "Engine" },
     el("div", { class: "panel-head engine-focus-head" }, el("h3", {}, "Engine"),
       el("span", { class: "count", title: locked ? "Engine lines are hidden during practice" : name + " · target search depth " + S.settings.engineDepth },
-        locked ? "Practice" : minimal ? "Depth " + S.settings.engineDepth : name + " · depth " + S.settings.engineDepth),
+        locked ? "Practice" : minimal ? "Depth " + S.settings.engineDepth : engineHeaderText()),
       minimal ? play : null),
     el("div", { class: "panel-body engine-body" }, content,
       minimal ? el("div", { class: "engine-minimal-controls" },
@@ -6073,7 +6126,7 @@ function renderEnginePractice() {
       "Find a stronger move — engine lines are hidden until you solve it."), { locked: true });
     return;
   }
-  UI.engine.replaceChildren(el("div", { class: "panel" },
+  UI.engine.replaceChildren(el("div", { class: "panel soft-card engine-panel" },
     el("div", { class: "panel-head" }, el("h3", {}, "Engine"), el("span", { class: "count" }, "Practice")),
     el("div", { class: "panel-body engine-body" },
       el("div", { class: "engine-empty" }, "Find a stronger move — engine lines are hidden until you solve it.")),
@@ -6503,9 +6556,11 @@ function renderEngine(lines, padFromCache = false) {
     return;
   }
   const bestWalkBtn = el("button", {
-    class: "engine-bestwalk" + (S.bestWalking ? " on" : ""),
+    type: "button", class: "engine-bestwalk" + (S.bestWalking ? " on" : ""),
+    title: S.bestWalking ? "Stop playing best moves" : "Play the engine's best move from each position, re-analysing as it goes, until the game ends or you take over",
+    "aria-label": S.bestWalking ? "Stop playing best moves" : "Play best moves from this position",
     onclick: () => { if (S.bestWalking) { stopBestWalk(); renderControls(); renderEngineCurrent(); } else playBestMoves(); },
-  }, S.bestWalking ? "■ Stop" : "▶ Play best moves from here");
+  }, S.bestWalking ? "■ Stop" : "▶ Play best moves");
   // Side-by-side comparison: other engines' scores for the same position, display-only.
   const compCells = !S.analysisMode && S.engineComparison && S.engineComparisonIdx === S.idx && S.engineComparison.length
     ? S.engineComparison.map((r) => {
@@ -6533,10 +6588,11 @@ function renderEngine(lines, padFromCache = false) {
         "data-type": m.type },
         el("b", {}, m.type.charAt(0).toUpperCase() + m.type.slice(1)))))
     : null;
-  UI.engine.replaceChildren(el("div", { class: "panel" },
+  UI.engine.replaceChildren(el("div", { class: "panel soft-card engine-panel" },
     el("div", { class: "panel-head" }, el("h3", {}, "Engine"),
-      el("span", { class: "count" }, `${activeEngineName()} · depth ${S.settings.engineDepth}`)),
-    el("div", { class: "panel-body engine-body" }, el("div", { class: "engine-candidates" }, body), bestWalkBtn, comp, motifs),
+      el("span", { class: "count", title: `${activeEngineName()} · target search depth ${S.settings.engineDepth}` }, engineHeaderText()),
+      bestWalkBtn),
+    el("div", { class: "panel-body engine-body" }, el("div", { class: "engine-candidates" }, body), comp, motifs),
   ));
   fitEnginePanel();
 }
