@@ -79,7 +79,7 @@ test('partial startup failure finishes the review using the surviving worker',as
   const good=fakeEngine();let count=0;
   a.replace('createEngine',async()=>{if(count++===0)return good;throw Error('second failed');});
   let saved=0;a.replace('saveToLibrary',()=>saved++);
-  await a.call('startAnalysis');assert.equal(good.dead,true);assert.equal(a.state.analyzing,false);
+  await a.call('startAnalysis');assert.equal(good.dead,false);assert.equal(a.state.analyzing,false);
   assert.equal(a.state.analysisError,null);assert.ok(a.state.evals.every(Boolean));assert.equal(saved,1);
 });
 

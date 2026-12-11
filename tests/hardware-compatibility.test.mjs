@@ -65,7 +65,7 @@ test('a pool with different startup fallbacks uses one scoring engine throughout
   let started = 0; a.replace('createEngine', async () => engines[started++]); a.replace('saveToLibrary', () => {});
   await a.call('startAnalysis');
   assert.ok(searches.length); assert.ok(searches.every((build) => 'nnue' === build));
-  assert.ok(engines.every((engine) => engine.dead)); assert.equal(S.activeEngineBuild, 'nnue'); assert.equal(S.engineFallbackBuild, null);
+  assert.equal(engines[0].dead, false, 'scoring engine stays alive for reuse'); assert.equal(engines[1].dead, true, 'non-scoring fallback was terminated'); assert.equal(S.activeEngineBuild, 'nnue'); assert.equal(S.engineFallbackBuild, null);
 });
 
 test('capability detection distinguishes missing WASM and unsupported SIMD', () => {

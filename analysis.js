@@ -2963,6 +2963,7 @@ function buildBoard() {
   const colOrder = S.flipped ? [...files].reverse() : files;
   const board = el("div", { class: "board ps-" + S.settings.pieceStyle });
   sqByName = {};
+  S._occ = null; S._lastPosTo = null;
   rowOrder.forEach((rank, ri) => {
     colOrder.forEach((file, ci) => {
       const name = file + rank;
@@ -3008,11 +3009,18 @@ function paintBoard() {
   // Explore board every move is part of the free-play line, so the board stays at full colour.
   if (boardEl) boardEl.classList.toggle("analysis", S.analysisMode && !S.meta?.explore);
   const rows = pos.fen.split(" ")[0].split("/");
-  const occ = {};
+  const newOcc = {};
   for (let r = 0; r < 8; r++) {
     let c = 0;
-    for (const ch of rows[r]) { if (/\d/.test(ch)) c += +ch; else { occ["abcdefgh"[c] + (8 - r)] = ch; c++; } }
+    for (const ch of rows[r]) { if (/\d/.test(ch)) c += +ch; else { newOcc["abcdefgh"[c] + (8 - r)] = ch; c++; } }
   }
+  // Delta repaint: only squares whose piece actually changed are cleared and rebuilt. Every other
+  // square keeps its existing piece node (and any in-progress drag), so stepping through a game no
+  // longer tears down and recreates all 64 squares on every ply.
+  const prevOcc = S._occ || {};
+  const changed = {};
+  for (const name of Object.keys(newOcc)) { if (newOcc[name] !== prevOcc[name]) changed[name] = true; }
+  for (const name of Object.keys(prevOcc)) { if (!(name in newOcc)) changed[name] = true; }
   // In practice the board stays clean: the solve position shows no last-move highlight, and NO
   // move is categorized except the actual mistake being practiced (S.idx = solvePos+1, shown
   // during the slow replay). This keeps the board from hinting anything while you think.
@@ -3027,19 +3035,36 @@ function paintBoard() {
     ? `color-mix(in srgb, ${QUALITY[cls].color} 50%, transparent)`
     : null;
   const mated = matedSquare(pos.fen);
+  // The classification badge lives on the destination square of the move just played. Clear it
+  // from the previous destination so it can't linger on a square whose piece didn't change.
+  const prevTo = S._lastPosTo;
+  if (prevTo != null && prevTo !== pos.to) {
+    const oldSq = sqByName[prevTo];
+    if (oldSq) { const oldBadge = oldSq.querySelector(".sq-badge"); if (oldBadge) oldBadge.remove(); oldSq.classList.remove("has-badge"); }
+  }
+  S._lastPosTo = pos.to;
   for (const [name, sq] of Object.entries(sqByName)) {
-    sq.querySelectorAll(".piece, .piece-svg, .piece-img, .sq-badge").forEach((n) => n.remove());
     const isHl = hl.has(name);
     sq.classList.toggle("hl", isHl);
     sq.classList.toggle("has-badge", name === pos.to && !!(cls && QUALITY[cls]));
     if (isHl && tint) sq.style.setProperty("--hl-color", tint);
     else sq.style.removeProperty("--hl-color");
-    const ch = occ[name];
-    if (ch) sq.append(makePiece(ch.toUpperCase(), ch === ch.toUpperCase() ? "w" : "b"));
-    if (name === pos.to && cls && QUALITY[cls]) {
-      sq.append(makeBoardBadge(cls));
+    if (changed[name]) {
+      sq.querySelectorAll(".piece, .piece-svg, .piece-img, .sq-badge").forEach((n) => n.remove());
+      const ch = newOcc[name];
+      if (ch) sq.append(makePiece(ch.toUpperCase(), ch === ch.toUpperCase() ? "w" : "b"));
+      if (name === pos.to && cls && QUALITY[cls]) { sq.append(makeBoardBadge(cls)); }
+    } else if (name === pos.to && cls && QUALITY[cls]) {
+      // Occupancy unchanged, but the classification may have changed since the last paint.
+      // Refresh the badge so it always matches the current category.
+      const oldBadge = sq.querySelector(".sq-badge");
+      if (!oldBadge || oldBadge.alt !== categoryName(cls)) {
+        if (oldBadge) oldBadge.remove();
+        sq.append(makeBoardBadge(cls));
+      }
     }
   }
+  S._occ = newOcc;
   if (boardEl) mateMark(boardEl, sqByName[mated], mated, S.flipped);
   renderBestArrow();
   renderUserArrows();
@@ -9002,7 +9027,6 @@ async function startAnalysis() {
   dbg("analysis started for", batchGameId);
   S.engineFallbackBuild = null;
   S.activeEngineBuild = null;
-  terminateEngines();
   S.evals = new Array(S.total + 1).fill(null);
   S.bests = new Array(S.total + 1).fill(null);
   S._sacCache = []; S._forcedCache = []; S._panelCache = null;
@@ -9020,33 +9044,55 @@ async function startAnalysis() {
   // raise "Analysis lines" (classifyLines) to search more per position for steadier accuracy/Elo.
   const multipv = Math.max(1, Math.min(ENGINE_MAX_LINES, S.settings.classifyLines || 1));
   S.analyzedMultipv = multipv; // remember how many lines this run computed (for setEngineSetting)
-  const nWorkers = engineWorkerCount(S.settings.engineWorkers, S.total + 1);
-  // createEngine() readies each worker AND falls back down the build chain if the chosen build can't
-  // load — so the whole batch survives e.g. NNUE failing, and S.activeEngineBuild reflects the build
-  // actually in use. If no build can start at all, surface it instead of leaving a stuck "Analyzing…".
-  const starts = await Promise.allSettled(
-    Array.from({ length: nWorkers }, () => createEngine({ Hash: S.settings.engineHash, "Skill Level": S.settings.engineSkill }))
-  );
-  let engines = starts.filter(r => r.status === "fulfilled").map(r => r.value);
-  if (gen !== S.batchGen) { engines.forEach(e => e.terminate()); return; }
-  const failed = starts.find(r => r.status === "rejected");
-  if (!engines.length) {
-    console.error("[Chess Review] no Stockfish build could be started:", failed?.reason);
-    S.evalEngines = []; S.analyzing = false;
-    S.analysisError = failed?.reason?.code === "ENGINE_UNSUPPORTED"
-      ? failed.reason.message : "the engine could not be started in this browser.";
-    S.verdict = "Engine unavailable — couldn't start Stockfish in this browser.";
-    flushProgress(gen);
-    libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError, engine: true});
-    restoreImportDepth();
-    return;
+
+  // IDEA 2: reuse the engine worker pool when settings are unchanged. Each job sends ucinewgame,
+  // so a pooled worker starts clean for the new game — no full worker startup, wasm compile or
+  // UCI handshake between games. The build, hash, skill and worker count form the reuse key.
+  const poolKey = `${S.settings.enginePath}|${S.settings.engineHash}|${S.settings.engineSkill}|${S.settings.engineWorkers}`;
+  let engines;
+  const poolReusable = S.evalEngines && S.evalEngines.length
+    && S.evalEngines.every(e => !e.dead)
+    && S._poolKey === poolKey;
+  if (!poolReusable) {
+    terminateEngines();
+    const nWorkers = engineWorkerCount(S.settings.engineWorkers, S.total + 1);
+    // createEngine() readies each worker AND falls back down the build chain if the chosen build can't
+    // load — so the whole batch survives e.g. NNUE failing, and S.activeEngineBuild reflects the build
+    // actually in use. If no build can start at all, surface it instead of leaving a stuck "Analyzing…".
+    const starts = await Promise.allSettled(
+      Array.from({ length: nWorkers }, () => createEngine({ Hash: S.settings.engineHash, "Skill Level": S.settings.engineSkill }))
+    );
+    engines = starts.filter(r => r.status === "fulfilled").map(r => r.value);
+    if (gen !== S.batchGen) { engines.forEach(e => e.terminate()); return; }
+    const failed = starts.find(r => r.status === "rejected");
+    if (!engines.length) {
+      console.error("[Chess Review] no Stockfish build could be started:", failed?.reason);
+      S.evalEngines = []; S.analyzing = false;
+      S.analysisError = failed?.reason?.code === "ENGINE_UNSUPPORTED"
+        ? failed.reason.message : "the engine could not be started in this browser.";
+      S.verdict = "Engine unavailable — couldn't start Stockfish in this browser.";
+      flushProgress(gen);
+      libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError, engine: true});
+      restoreImportDepth();
+      return;
+    }
+    // A failed allocation in one worker need not prevent the others reviewing the game: finish
+    // with the surviving pool instead of aborting the whole batch.
+    if (failed) console.warn("[Chess Review] continuing with a smaller engine pool:", failed.reason);
+    // One build for the whole review, so every position is scored by the same model even if the
+    // workers' fallbacks differed. Public scoring applies only to builds that have a public model
+    // at the current protocol; every other build keeps the earlier search-and-score path.
+    const createdBuild = engines[0].buildKey;
+    for (const eng of engines) if (eng.buildKey !== createdBuild) eng.terminate();
+    engines = engines.filter(eng => eng.buildKey === createdBuild);
+    if (createdBuild) {
+      S.engineFallbackBuild = createdBuild === S.settings.enginePath ? null : createdBuild;
+      setActiveEngineBuild(createdBuild);
+    }
+    S._poolKey = poolKey;
+  } else {
+    engines = S.evalEngines;
   }
-  // A failed allocation in one worker need not prevent the others reviewing the game: finish
-  // with the surviving pool instead of aborting the whole batch.
-  if (failed) console.warn("[Chess Review] continuing with a smaller engine pool:", failed.reason);
-  // One build for the whole review, so every position is scored by the same model even if the
-  // workers' fallbacks differed. Public scoring applies only to builds that have a public model
-  // at the current protocol; every other build keeps the earlier search-and-score path.
   const reviewBuild = engines[0].buildKey;
   for (const eng of engines) if (eng.buildKey !== reviewBuild) eng.terminate();
   engines = engines.filter(eng => eng.buildKey === reviewBuild);
@@ -9212,7 +9258,8 @@ async function startAnalysis() {
     catch (error) { console.warn("[Chess Review] key-move annotation search failed; categories use the scored line only", error); }
     if (!stillCurrent()) return;
   }
-  terminateEngines();
+  // Keep the engine pool alive for the next game (IDEA 2): startAnalysis() reuses it when
+  // settings are unchanged instead of starting workers from scratch.
   S.analyzing = false;
   S.progress = S.total;
   S.completed = S.total;
@@ -9385,7 +9432,8 @@ async function applyGame(payload) {
   S.batchGen++;                 // invalidate any in-flight analysis workers
   S.engineFallbackBuild = null;
   S.activeEngineBuild = null;
-  terminateEngines();
+  // Do NOT terminate the engine pool here: startAnalysis() reuses it when the engine settings
+  // are unchanged (IDEA 2), avoiding a full worker startup + wasm compile on every game switch.
   if (S.helperEngine) { try { S.helperEngine.terminate(); } catch {} S.helperEngine = null; }
   S.threatCache.clear();
   if (S.autoTimer) { clearInterval(S.autoTimer); S.autoTimer = null; }
@@ -9485,6 +9533,7 @@ async function applyGame(payload) {
   requestAnimationFrame(alignPlayers);
   rememberReviewJob();
   if (!restored) startAnalysis();
+  else terminateEngines();   // restored reviews need no engine: free the pooled workers
   // Record this game as local evidence for account inference on later launches. Fire-and-forget:
   // history is optional and must never delay or fail a review.
   rememberAnalyzedGame(payload, browserAPI.storage.local);
