@@ -8975,7 +8975,7 @@ async function startAnalysis() {
       ? failed.reason.message : "the engine could not be started in this browser.";
     S.verdict = "Engine unavailable — couldn't start Stockfish in this browser.";
     flushProgress(gen);
-    libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError});
+    libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError, engine: true});
     restoreImportDepth();
     return;
   }
@@ -9063,7 +9063,9 @@ async function startAnalysis() {
   // engine). The position in flight is then retried on a FRESH engine of the same build, so one bad
   // moment cannot end an otherwise complete review. Bounded: if the engine cannot be replaced, the
   // review stops with the honest error instead of retrying for ever.
-  const REVIEW_ENGINE_REBUILDS = 2;
+  // The budget is per worker: an antivirus pass or a killed helper can take several workers' engines
+  // at once, and a shared budget of two then ended the review (and a bulk import) on the first hiccup.
+  const REVIEW_ENGINE_REBUILDS = Math.max(2, engines.length * 2);
   let engineRebuilds = 0;
   async function rebuildEngine(dead) {
     // Never rebuild onto an unknown build: `reviewBuild` is what every scored position of this review
@@ -9071,6 +9073,9 @@ async function startAnalysis() {
     if (engineRebuilds >= REVIEW_ENGINE_REBUILDS || !isKnownEngineBuild(reviewBuild)) return null;
     engineRebuilds++;
     try { dead.terminate(); } catch {}
+    // A short, growing pause lets whatever killed the helper (a scan, a transient resource limit) finish.
+    await new Promise(resolve => setTimeout(resolve, Math.min(4000, 500 * engineRebuilds)));
+    if (!stillCurrent()) return null;
     try {
       const fresh = await createEngine(
         { Hash: S.settings.engineHash, "Skill Level": S.settings.engineSkill },
@@ -9125,7 +9130,7 @@ async function startAnalysis() {
     renderReview();
     renderStats();
     if (!S.analysisMode) renderEngineCurrent();
-    libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError});
+    libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError, engine: true});
     restoreImportDepth();
     return;
   }

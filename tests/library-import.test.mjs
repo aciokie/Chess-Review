@@ -309,3 +309,38 @@ test('failed game opening is skipped and later reviews still complete', async t 
   assert.equal(h.doc.querySelector('.li-head').textContent, '1 of 2 reviewed');
   assert.match(h.doc.querySelector('.li-game').textContent, /could not be reviewed/);
 });
+
+test('an engine failure is retried on the same game and the import carries on', async t => {
+  let attempts = 0;
+  const h = harness(t, {rows: [game('81'), game('82')], openGame: async (payload, ctx) => {
+    if (payload.meta.gameId === '81' && ++attempts < 3) {
+      ctx.controller.analysisFailed({pgn: payload.pgn, message: 'the engine stopped responding.', engine: true});
+      ctx.setProgress({pgn: payload.pgn, analyzing: false, complete: false, error: 'the engine stopped responding.'});
+      return;
+    }
+    await ctx.controller.analysisDone({pgn: payload.pgn, positions: 12, ms: 1200, workers: 1,
+      settings: {enginePath: 'nnue', engineDepth: 16}, saved: Promise.resolve(true)});
+  }});
+  h.hooks.engineRetryDelays = [0, 0, 0];
+  await openForm(h); h.doc.querySelector('.li-form').requestSubmit();
+  await until(() => h.controller.panel.dataset.state === 'done', 'the queue after engine retries');
+  assert.deepEqual(h.opened.map(p => p.meta.gameId), ['81', '81', '81', '82']);
+  assert.equal(h.doc.querySelector('.li-head').textContent, '2 of 2 reviewed');
+});
+
+test('a game whose engine keeps dying is skipped, but repeated engine loss stops the import', async t => {
+  const dies = (payload, ctx) => {
+    ctx.controller.analysisFailed({pgn: payload.pgn, message: 'the engine stopped responding.', engine: true});
+    ctx.setProgress({pgn: payload.pgn, analyzing: false, complete: false, error: 'the engine stopped responding.'});
+  };
+  const h = harness(t, {rows: [game('91'), game('92'), game('93'), game('94')], openGame: async (payload, ctx) => {
+    if (payload.meta.gameId !== '94') return dies(payload, ctx);
+    await ctx.controller.analysisDone({pgn: payload.pgn, positions: 12, ms: 1200, workers: 1,
+      settings: {enginePath: 'nnue', engineDepth: 16}, saved: Promise.resolve(true)});
+  }});
+  h.hooks.engineRetryDelays = [0];
+  await openForm(h); h.doc.querySelector('.li-form').requestSubmit();
+  await until(() => h.controller.panel.dataset.state === 'done', 'the stopped queue');
+  assert.deepEqual([...new Set(h.opened.map(p => p.meta.gameId))], ['91', '92', '93'], 'game 94 is never reached');
+  assert.match(h.doc.querySelector('.li-game').textContent, /^Stopped: the engine stopped responding/);
+});
