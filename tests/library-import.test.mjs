@@ -12,11 +12,14 @@ const game = (id, {white = 'Player', black = `Opponent${id}`, date = '2026-12-01
   white, black, playedAt: date, result, timeClass: 'blitz',
 });
 const tick = () => new Promise(resolve => setImmediate(resolve));
+// The import queue waits on real timers (retry delays and gaps of 0 ms still take a timer turn), so
+// after a burst of immediate ticks keep yielding to the timer queue instead of giving up early.
+const timerTurn = () => new Promise(resolve => setTimeout(resolve, 1));
 async function until(check, label) {
-  for (let n = 0; n < 500; n++) { if (check()) return; await tick(); }
+  for (let n = 0; n < 3000; n++) { if (check()) return; await (n < 200 ? tick() : timerTurn()); }
   assert.fail(`Timed out waiting for ${label}`);
 }
-function harness(t, {rows = [], openGame, current, library = [], createPager, settings = {enginePath: 'nnue', engineDepth: 16}, storageValues = {username: 'TrackedHandle'}, now = Date.UTC(2026, 11, 10)} = {}) {
+function harness(t, {rows = [], openGame, current, library = [], createPager, settings = {enginePath: 'nnue', engineDepth: 16}, storageValues = {username: 'TrackedHandle'}, now = Date.UTC(2026, 11, 10), native} = {}) {
   const dom = new JSDOM('<!doctype html><body></body>', {pretendToBeVisual: true});
   const doc = dom.window.document;
   const el = (tag, attrs = {}, ...children) => {
@@ -41,6 +44,7 @@ function harness(t, {rows = [], openGame, current, library = [], createPager, se
   const hooks = {
     settings: () => settings,
     workers: () => 1,
+    ...(native === undefined ? {} : {nativeAvailable: async () => native}),
     library: () => library,
     username: () => '',
     openGame: async payload => {
@@ -180,6 +184,50 @@ test('the importer counts first, reviews each selected game to completion, and d
   assert.equal(h.doc.querySelector('.li-head').textContent, '2 of 2 reviewed');
 });
 
+test('the import form starts from the saved Engine settings and lets each engine option be chosen', async t => {
+  const h = harness(t, {rows: [game('44'), game('45')], native: true,
+    settings: {enginePath: 'nnue', engineDepth: 16, engineWorkers: 3, engineHash: 32, sf19FastEstimate: false}});
+  await openForm(h);
+  const select = label => h.doc.querySelector(`.li-select[aria-label="${label}"]`);
+  const field = label => select(label).closest('.li-field');
+  const choose = (label, value) => { select(label).value = value; select(label).dispatchEvent(new h.dom.window.Event('change', {bubbles: true})); };
+  assert.equal(select('Engine').value, 'nnue');
+  assert.equal(select('Workers').value, '3');
+  assert.equal(select('Hash').value, '32');
+  assert.equal(field('Scoring').hidden, true, 'the depth-22 vs fast choice only exists for the WASM SF19 builds');
+  assert.match(h.doc.querySelector('.li-depth-note').textContent, /earlier estimate/, 'Hash 32 leaves the public SF18 model');
+  choose('Engine', 'sf19lite');
+  assert.equal(field('Scoring').hidden, false);
+  assert.equal(field('Review depth').hidden, true, 'the calibrated SF19 search has a fixed depth');
+  assert.equal(field('Hash').hidden, true);
+  choose('Scoring', 'fast');
+  assert.equal(field('Review depth').hidden, false, 'the fast estimate runs at the chosen depth');
+  choose('Review depth', '14'); choose('Workers', '2'); choose('Hash', '64');
+  h.doc.querySelector('.li-form').requestSubmit();
+  await until(() => h.controller.panel.dataset.state === 'done', 'the import to complete');
+  const expected = {enginePath: 'sf19lite', engineDepth: 14, engineWorkers: 2, engineHash: 64, sf19FastEstimate: true};
+  assert.ok(h.opened.every(payload => JSON.stringify(payload.meta.importEngine) === JSON.stringify(expected)));
+  assert.ok(h.opened.every(payload => payload.meta.importDepth === 14));
+  assert.deepEqual(h.stored[IMPORT_STORE_KEY].engine, expected, 'the choices are remembered for the next import');
+  assert.equal(h.stored.settings, undefined, 'the importer never writes Engine settings');
+});
+
+test('remembered import engine choices are restored and a missing native helper is marked', async t => {
+  const engine = {enginePath: 'native19', engineDepth: 18, engineWorkers: 4, engineHash: 128, sf19FastEstimate: false};
+  const h = harness(t, {native: false, storageValues: {[IMPORT_STORE_KEY]: {site: 'lichess', range: 'last10', engine, accounts: {}}}});
+  h.controller.button.click();
+  await until(() => h.controller.panel.dataset.state === 'form', 'the import form');
+  const engineSelect = h.doc.querySelector('.li-select[aria-label="Engine"]');
+  await until(() => /not installed/.test(engineSelect.querySelector('option[value="native19"]').textContent), 'the native probe');
+  assert.equal(engineSelect.value, 'native19', 'a remembered choice stays selected even when the helper is missing');
+  assert.match(h.doc.querySelector('.li-depth-note').textContent, /fall back/);
+  assert.equal(h.doc.querySelector('.li-select[aria-label="Workers"]').value, '4');
+  engineSelect.value = 'nnue'; engineSelect.dispatchEvent(new h.dom.window.Event('change', {bubbles: true}));
+  assert.equal(engineSelect.querySelector('option[value="native19"]').disabled, true, 'an unavailable helper cannot be newly chosen');
+  assert.equal(h.doc.querySelector('.li-select[aria-label="Review depth"]').value, '18');
+  assert.equal(h.doc.querySelector('.li-select[aria-label="Hash"]').value, '128');
+});
+
 test('the drawer stays pinned through the import result and unpins when dismissed', async t => {
   const h = harness(t, {rows: [game('43')]});
   await openForm(h);
@@ -295,6 +343,38 @@ test('analysis applies the import depth only in memory and restores normal depth
   assert.equal(b.store.settings.engineDepth, 16, 'Reset Engine persists the new normal depth during an import');
   b.call('restoreImportDepth');
   assert.equal(b.state.settings.engineDepth, 16, 'the imported depth does not overwrite the explicit reset');
+});
+
+test('an imported engine profile runs in memory only and the saved Engine settings come back', async t => {
+  const a = app(t);
+  Object.assign(a.state.settings, {enginePath: 'nnue', engineDepth: 16, engineWorkers: 3, engineHash: 16, sf19FastEstimate: false});
+  a.replace('startAnalysis', async () => {});
+  a.replace('renderLibrary', () => {});
+  a.replace('renderEngineCurrent', () => {});
+  a.call('buildUI');
+  const importEngine = {enginePath: 'sf19full', engineDepth: 12, engineWorkers: 2, engineHash: 64, sf19FastEstimate: true};
+  await a.call('applyGame', {pgn: pgn('Other', 'Player'), meta: {
+    gameId: 'imported-engine', imported: true, playerKnown: false, myName: '', importDepth: 12, importEngine,
+  }});
+  for (const [key, value] of Object.entries(importEngine)) assert.equal(a.state.settings[key], value, `${key} applies to the imported review`);
+  const saved = a.call('settingsForStorage');
+  assert.deepEqual([saved.enginePath, saved.engineDepth, saved.engineWorkers, saved.engineHash, saved.sf19FastEstimate],
+    ['nnue', 16, 3, 16, false], 'storage only ever sees the saved Engine settings');
+  await a.call('setSetting', 'showCoords', false);
+  assert.equal(a.store.settings.enginePath, 'nnue');
+  assert.equal(a.store.settings.engineHash, 16);
+  a.call('restoreImportDepth');
+  assert.deepEqual([a.state.settings.enginePath, a.state.settings.engineWorkers, a.state.settings.engineHash, a.state.settings.sf19FastEstimate],
+    ['nnue', 3, 16, false]);
+
+  await a.call('applyGame', {pgn: pgn('Other', 'Player'), meta: {
+    gameId: 'imported-bad-engine', imported: true, playerKnown: false, myName: '',
+    importEngine: {enginePath: 'stockfish99', engineWorkers: 40, engineHash: 4096, sf19FastEstimate: 'yes'},
+  }});
+  assert.deepEqual([a.state.settings.enginePath, a.state.settings.engineWorkers, a.state.settings.engineHash, a.state.settings.sf19FastEstimate],
+    ['nnue', 3, 16, false], 'invalid profile values never override the Engine settings');
+  await a.call('applyGame', {pgn: pgn('Other', 'Player'), meta: {gameId: 'not-imported', importEngine}});
+  assert.equal(a.state.settings.enginePath, 'nnue', 'only imported games carry a job-scoped engine profile');
 });
 
 test('failed game opening is skipped and later reviews still complete', async t => {

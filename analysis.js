@@ -6865,7 +6865,7 @@ function engineSlider(label, key, min, max, step, opts = {}) {
         const v = +e.target.value;
         out.textContent = fmt(v);
         S.settings[key] = v;
-        if (key === "engineDepth" && _importDepthOriginal != null) _importDepthOriginal = v;
+        rememberExplicitSetting(key, v);
         browserAPI.storage.local.set({ settings: settingsForStorage() });
         // Worker count affects throughput, never scores. Keep a completed review intact; a live
         // batch still restarts below so its worker pool can adopt the new size.
@@ -6916,7 +6916,7 @@ function applyClassificationChange() {
 // Reset every Engine-tab setting to its default and re-run the analysis.
 async function resetEngineSettings() {
   for (const k of ENGINE_SETTING_KEYS) S.settings[k] = DEFAULT_SETTINGS[k];
-  if (_importDepthOriginal != null) _importDepthOriginal = DEFAULT_SETTINGS.engineDepth;
+  for (const k of ENGINE_SETTING_KEYS) rememberExplicitSetting(k, DEFAULT_SETTINGS[k]);
   S.engineFallbackBuild = null;
   S.activeEngineBuild = null;
   await browserAPI.storage.local.set({ settings: settingsForStorage() });
@@ -7799,14 +7799,13 @@ async function setEngineSetting(key, value) {
   S.settings[key] = value;
   // Imported analysis may temporarily use a selected depth. An explicit Engine-tab depth change
   // becomes the new user preference; unrelated setting writes must preserve the saved depth.
-  if (key === "engineDepth" && _importDepthOriginal != null) _importDepthOriginal = value;
+  rememberExplicitSetting(key, value);
   // The scores of a finished review (or one still running on the same fixed protocol) are unaffected
   // when the settings key is unchanged, so keep its results and the build label instead of restarting.
   const sameScores = keyBefore === analysisSettingsKey() && key !== "enginePath"
     && (!S.analyzing || (S.evalEngines || []).every(e => isSf19Build(e?.buildKey)));
   if (!sameScores) { S.engineFallbackBuild = null; S.activeEngineBuild = null; }
-  const settingsToPersist = _importDepthOriginal == null ? S.settings : {...S.settings, engineDepth: _importDepthOriginal};
-  await browserAPI.storage.local.set({ settings: settingsToPersist });
+  await browserAPI.storage.local.set({ settings: settingsForStorage() });
   resetLiveEngine();
   invalidateVariationEvals();
   // The helper engine (threat preview / practice judging) must also be rebuilt with the new
@@ -8358,8 +8357,15 @@ function setLibraryOpen(open) {
   if (rail) rail.classList.toggle("import-pinned", !!open);
 }
 const libraryImportHooks = {
-  settings: () => S.settings,
-  workers: () => engineWorkerCount(S.settings.engineWorkers),
+  // The saved Engine settings, not an imported game's job-scoped profile.
+  settings: () => settingsForStorage(),
+  workers: () => engineWorkerCount(settingsForStorage().engineWorkers),
+  nativeAvailable: async () => {
+    if (!nativeEngineSupported()) return false;
+    ensureNativeStatus();
+    if (S.nativeProbe) await S.nativeProbe;
+    return S.nativeStatus ? S.nativeStatus.available === true : null;
+  },
   library: () => [],
   libraryRoom: () => S.libraryRoom,
   hasGame: id => libraryRepository().has(id),
@@ -9279,24 +9285,41 @@ function clampPly(value, total) {
    Loads a game's data into the already-built UI and renders it. Used both for the first load
    and for switching to another library game in place — no page reload, so there's no black flash
    between games; only the panels' data and the board orientation change. */
-let _importDepthOriginal = null;
+// An imported game may carry its own engine profile (build, depth, workers, hash, SF19 scoring mode).
+// It is applied in memory only, for that game's review: the user's saved Engine settings never change,
+// and the next ordinary game runs on them again. The values the profile replaced are kept here.
+let _importOriginals = null;
+const isIntIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+function importEngineOverrides(meta) {
+  if (!meta?.imported) return {};
+  const out = {}, engine = meta.importEngine && typeof meta.importEngine === "object" ? meta.importEngine : {};
+  const depth = Number(engine.engineDepth ?? meta.importDepth);
+  if (isIntIn(depth, 8, 22)) out.engineDepth = depth;
+  if (isKnownEngineBuild(engine.enginePath)) out.enginePath = engine.enginePath;
+  if (isIntIn(engine.engineWorkers, 1, 8)) out.engineWorkers = engine.engineWorkers;
+  if (isIntIn(engine.engineHash, 16, 256)) out.engineHash = engine.engineHash;
+  if (typeof engine.sf19FastEstimate === "boolean") out.sf19FastEstimate = engine.sf19FastEstimate;
+  return out;
+}
 function settingsForStorage() {
-  const settings = {...S.settings};
-  if (_importDepthOriginal != null) settings.engineDepth = _importDepthOriginal;
-  return settings;
+  return _importOriginals ? {...S.settings, ..._importOriginals} : {...S.settings};
+}
+// An explicit Engine-tab change during an imported review becomes the saved preference.
+function rememberExplicitSetting(key, value) {
+  if (_importOriginals && Object.hasOwn(_importOriginals, key)) _importOriginals[key] = value;
 }
 function restoreImportDepth() {
-  if (_importDepthOriginal == null) return;
-  S.settings.engineDepth = _importDepthOriginal;
-  _importDepthOriginal = null;
+  if (!_importOriginals) return;
+  Object.assign(S.settings, _importOriginals);
+  _importOriginals = null;
 }
 async function applyGame(payload) {
   libraryImport?.gameReset();
   restoreImportDepth();
-  const requestedImportDepth = Number(payload.meta?.importDepth);
-  if (payload.meta?.imported && Number.isInteger(requestedImportDepth) && requestedImportDepth >= 8 && requestedImportDepth <= 22) {
-    _importDepthOriginal = S.settings.engineDepth;
-    S.settings.engineDepth = requestedImportDepth;
+  const overrides = importEngineOverrides(payload.meta);
+  if (Object.keys(overrides).length) {
+    _importOriginals = Object.fromEntries(Object.keys(overrides).map((key) => [key, S.settings[key]]));
+    Object.assign(S.settings, overrides);
   }
   const isExplore = payload.meta?.explore === true;
 
