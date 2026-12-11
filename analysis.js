@@ -9091,6 +9091,9 @@ async function startAnalysis() {
       return null;
     }
   }
+  // Two different engines dying on the SAME position is that position's doing, not bad luck: another
+  // retry would only kill a third. Stop the review there and name the position.
+  const deathsAt = new Map();
   async function worker(startEngine) {
     let eng = startEngine;
     while (stillCurrent()) {
@@ -9101,6 +9104,9 @@ async function startAnalysis() {
         try { scored = await scorePosition(eng, i); break; }
         catch (error) {
           if (!stillCurrent()) return;
+          const deaths = (deathsAt.get(i) || 0) + 1;
+          deathsAt.set(i, deaths);
+          if (deaths >= 2) { try { error.poisonedPosition = i; } catch {} throw error; }
           const fresh = await rebuildEngine(eng, error);
           if (!fresh) throw error;   // no rebuild left → the batch reports the failure as before
           eng = fresh;
@@ -9124,13 +9130,15 @@ async function startAnalysis() {
     console.error("[Chess Review] engine stopped during batch analysis:", e);
     terminateEngines();
     S.analyzing = false;
-    S.analysisError = "the engine stopped responding.";
+    const poisoned = Number.isInteger(e?.poisonedPosition) ? e.poisonedPosition : null;
+    if (poisoned != null) console.error(`[Chess Review] the engine died twice on position ${poisoned} (${S.positions[poisoned]?.fen}); this game cannot be scored`);
+    S.analysisError = poisoned != null ? `the engine crashed on position ${poisoned} of this game.` : "the engine stopped responding.";
     S.verdict = "Analysis stopped before the game was complete.";
     flushProgress(gen);
     renderReview();
     renderStats();
     if (!S.analysisMode) renderEngineCurrent();
-    libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError, engine: true});
+    libraryImport?.analysisFailed({pgn: runPgn, message: S.analysisError, engine: true, poisoned: poisoned != null});
     restoreImportDepth();
     return;
   }

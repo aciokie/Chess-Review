@@ -128,9 +128,25 @@ test('a flapping engine cannot retry for ever: the rebuild budget is finite', as
   a.replace('createEngine', async () => { created++; return Object.assign(fakeEngine(dies), { buildKey: 'nnue' }); });
   a.replace('saveToLibrary', () => { throw Error('a stopped review must not be saved'); });
   await a.call('startAnalysis');
+  assert.equal(created, 2, 'two engines dying on the same position stop the review without a third');
+  assert.equal(S.analyzing, false);
+  assert.match(S.analysisError, /crashed on position 0/);
+});
+
+test('an engine that keeps dying on different positions still runs out of rebuilds', async (t) => {
+  const a = app(t), S = loadGame(a, '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6');
+  quietReview(a);
+  S.settings.engineWorkers = 1;
+  let created = 0;
+  a.replace('createEngine', async () => {
+    created++;
+    let calls = 0;
+    return Object.assign(fakeEngine(async () => { if (calls++) throw Error('native engine search timed out'); return answer(); }), { buildKey: 'nnue' });
+  });
+  a.replace('saveToLibrary', () => { throw Error('a stopped review must not be saved'); });
+  await a.call('startAnalysis');
   assert.equal(created, 3, 'the initial engine plus two rebuilds, then it gives up');
   assert.equal(S.analyzing, false);
-  // What the review panel actually renders: "Analysis stopped early: …" plus a Retry button.
   assert.match(S.analysisError, /engine stopped responding/);
 });
 
