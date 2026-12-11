@@ -9067,7 +9067,7 @@ async function startAnalysis() {
   // at once, and a shared budget of two then ended the review (and a bulk import) on the first hiccup.
   const REVIEW_ENGINE_REBUILDS = Math.max(2, engines.length * 2);
   let engineRebuilds = 0;
-  async function rebuildEngine(dead) {
+  async function rebuildEngine(dead, cause) {
     // Never rebuild onto an unknown build: `reviewBuild` is what every scored position of this review
     // is tagged with, so continuing on anything else would silently mix two protocols' evidence.
     if (engineRebuilds >= REVIEW_ENGINE_REBUILDS || !isKnownEngineBuild(reviewBuild)) return null;
@@ -9084,7 +9084,7 @@ async function startAnalysis() {
       if (!stillCurrent()) { try { fresh.terminate(); } catch {} return null; }
       // S.evalEngines IS this array, so teardown (a new game, or this batch giving up) still reaches it.
       engines.push(fresh);
-      console.warn(`[Chess Review] an engine stopped mid-review; retrying the position on a fresh '${reviewBuild}' engine`);
+      console.warn(`[Chess Review] an engine stopped mid-review (${cause?.message || cause || "unknown cause"}); retrying the position on a fresh '${reviewBuild}' engine (${engineRebuilds}/${REVIEW_ENGINE_REBUILDS})`);
       return fresh;
     } catch (error) {
       console.warn("[Chess Review] could not restart the engine to continue the review", error);
@@ -9101,7 +9101,7 @@ async function startAnalysis() {
         try { scored = await scorePosition(eng, i); break; }
         catch (error) {
           if (!stillCurrent()) return;
-          const fresh = await rebuildEngine(eng);
+          const fresh = await rebuildEngine(eng, error);
           if (!fresh) throw error;   // no rebuild left → the batch reports the failure as before
           eng = fresh;
         }
