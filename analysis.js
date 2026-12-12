@@ -23,6 +23,8 @@ import { libraryFlip } from "./lib/library-seat.js";
 import { fullHdReferenceLayout, panelScale } from "./lib/full-hd-layout.js";
 import { panelGroupBounds, scalePanelGroup, movePanelGroup } from "./lib/panel-layout.js";
 import { createAccuracyNavigation } from "./lib/accuracy-navigation.js";
+import { createSectionRail, SECTIONS } from "./lib/section-rail.js";
+import { computePlaystyleStats, playstylePercent, playstyleAcc, playstyleElo } from "./lib/playstyle.js";
 import { explainMove, explanationPv } from "./lib/move-explanation.js";
 import { compareEngines, scoreText, isComparableBuild } from "./lib/engine-comparison.js";
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns, migrateModernAccuracyDesign } from "./lib/panel-designs.js";
@@ -952,6 +954,9 @@ const S = {
   library: [], libraryCount: 0, libraryFilteredCount: 0, libraryRoom: LIBRARY_LIMIT, libraryNonOwnerCount: 0,
   libSort: "history", libResult: "all", libType: "all", libPage: 0,
   libraryNotice: "", ownerStatus: "unknown", ownerSource: "unknown",
+  // Section rail: Review / Learn / Playstyle. "review" shows the normal analysis panels;
+  // "playstyle" shows aggregated library stats; "learn" is a placeholder.
+  section: "review", playstyleStats: null,
   // Reorganize mode (drag/resize panels) — off by default each load; the layout itself persists.
   reorganize: false,
 };
@@ -2330,6 +2335,8 @@ function buildUI() {
       makeMod("coach", coachMount),
     ),
   );
+  const sectionRailMount = el("nav", { class: "section-rail-mount", hidden: true });
+  const playstyleMount = el("div", { class: "playstyle-panel", hidden: true });
 
   const settings = el("div", { class: "settings-pop", id: "settings", hidden: true });
 
@@ -2374,6 +2381,8 @@ function buildUI() {
   // Floating "a review has not been saved" status with its retry button (see saveToLibrary).
   const saveStatus = el("div", { class: "review-save-status", hidden: true, "aria-live": "polite" });
   root.append(el("div", { class: "app" }, topbar, canvas, settings, libRail, saveStatus));
+  root.appendChild(sectionRailMount);
+  root.appendChild(playstyleMount);
 
   UI = {
     meta: document.getElementById("meta"), settings, canvas, boardWrap,
@@ -2381,6 +2390,7 @@ function buildUI() {
     review: reviewMount, movesBody, movesCount, movesFoot,
     graph: graphMount, graphFoot, stats: statsMount, engine: engineMount,
     libRail, libControls, libList, libCount, saveStatus,
+    sectionRail: sectionRailMount, playstyle: playstyleMount,
   };
 
   applyLayoutMode();
@@ -2388,7 +2398,9 @@ function buildUI() {
   bindBackgroundAnalysisActivity();   // any interaction pauses the warm-up engine (see schedulePanelPrecalculation)
   renderCoachAvatar();     // mount the animated coach portrait for the active personality
   renderLibrary();
+  computePlaystyle();
   renderReviewSaveStatus();
+  initSectionRail();
   // The automatic composition depends on the viewport size, so it is rebuilt on resize too (cheap:
   // it only computes boxes and writes module styles). initTabZoom adds its own debounced refit.
   window.addEventListener("resize", () => { applyLayout(); growCanvas(); alignPlayers(); positionSettings(); });
@@ -8468,7 +8480,7 @@ async function refreshLibraryPage({render = true} = {}) {
   S.libraryFilteredCount = page.total;
   S.libraryRoom = capacity.room;
   S.libraryNonOwnerCount = capacity.nonOwnerCount;
-  if (render) renderLibrary();
+  if (render) { renderLibrary(); computePlaystyle(); }
 }
 // Storage is user-editable, and a half-written backup can leave a null or a bare value in the list.
 // One bad entry used to throw inside the library render and take the whole review with it - including
@@ -8921,6 +8933,113 @@ function renderLibrary() {
         onclick: () => { S.libPage++; refreshLibraryPage().catch(error => console.warn("[Chess Review] library page failed", error)); }}, "Next")));
   }
   UI.libList.replaceChildren(...children);
+}
+
+// Compute playstyle stats from the library whenever the library changes.
+function computePlaystyle() {
+  if (!S.library.length) { S.playstyleStats = null; return; }
+  S.playstyleStats = computePlaystyleStats(S.library);
+}
+
+// Render the Playstyle panel: aggregated library stats in upstream-style cards.
+function renderPlaystyle() {
+  const s = S.playstyleStats;
+  if (!s || s.empty) {
+    UI.playstyle.replaceChildren(
+      el("div", { class: "playstyle-empty" },
+        el("h3", {}, "Playstyle"),
+        el("p", {}, "No analyzed games in your library yet. Analyze games to build your playstyle profile.")));
+    return;
+  }
+  const rate = (w, d, l, t) => el("div", { class: "playstyle-rate-row" },
+    el("strong", { class: "playstyle-rate-value" }, playstylePercent(s.winRate)),
+    el("span", { class: "playstyle-rate-label" }, `Win rate · ${s.total} games`),
+    el("span", { class: "playstyle-rate-detail" }, `${playstylePercent(s.whiteWinRate)} as White · ${playstylePercent(s.blackWinRate)} as Black`));
+  const topRow = (label, value, sub) => el("div", { class: "playstyle-top-row" },
+    el("span", { class: "playstyle-top-label" }, label),
+    el("strong", { class: "playstyle-top-value" }, value),
+    sub ? el("span", { class: "playstyle-top-sub" }, sub) : null);
+  UI.playstyle.replaceChildren(
+    el("h3", {}, "Playstyle"),
+    el("div", { class: "playstyle-grid" },
+      rate(s.wins, s.draws, s.losses, s.total),
+      topRow("Average accuracy", playstyleAcc(s.avgAcc), `Estimated Elo ${playstyleElo(s.avgElo)}`),
+      topRow("Favorite opening", s.topOpening ? s.topOpening.name : "—", `${s.topOpening ? s.topOpening.count : 0} games`),
+      topRow("Time control", s.topTimeControl ? s.topTimeControl.name : "—", `${s.topTimeControl ? s.topTimeControl.count : 0} games`),
+      topRow("Most played opponent", s.topOpponent ? s.topOpponent.name : "—", `${s.topOpponent ? s.topOpponent.count : 0} games`),
+      topRow("Busiest month", s.topMonth ? s.topMonth.name : "—", `${s.topMonth ? s.topMonth.count : 0} games`),
+    ),
+    el("div", { class: "playstyle-extremes" },
+      el("div", { class: "playstyle-extreme" },
+        el("strong", {}, "Best accuracy"),
+        el("span", { class: "playstyle-extreme-value" }, playstyleAcc(s.bestAcc.acc)),
+        el("span", { class: "playstyle-extreme-sub" }, `vs ${s.bestAcc.game.opName}`)),
+      el("div", { class: "playstyle-extreme" },
+        el("strong", {}, "Highest rating"),
+        el("span", { class: "playstyle-extreme-value" }, playstyleElo(s.bestElo.elo)),
+        el("span", { class: "playstyle-extreme-sub" }, `vs ${s.bestElo.game.opName}`)),
+    ),
+  );
+}
+
+// Section rail: Review / Learn / Playstyle switching.
+let sectionRail = null;
+let sectionRailFrame = 0;
+function currentSection() { return S.section; }
+function sectionRailTarget() {
+  if (!UI.canvas) return null;
+  const rects = [...UI.canvas.querySelectorAll(".mod")]
+    .filter(mod => !mod.hidden && getComputedStyle(mod).display !== "none")
+    .map(mod => mod.getBoundingClientRect()).filter(rect => rect.width && rect.height);
+  if (!rects.length) return null;
+  const left = Math.min(...rects.map(r => r.left));
+  const right = Math.max(...rects.map(r => r.right));
+  const top = Math.min(...rects.map(r => r.top)), bottom = Math.max(...rects.map(r => r.bottom));
+  return {left, top, right, bottom, width: right - left, height: bottom - top};
+}
+function placeSectionRail() {
+  sectionRailFrame = 0;
+  if (!sectionRail || !sectionRail.element.isConnected) return;
+  const topbar = document.querySelector(".topbar")?.getBoundingClientRect();
+  const besidePanels = sectionRail.place(sectionRailTarget(), {top: topbar?.bottom || 0, hidden: S.reorganize || S.section !== "review"});
+  return besidePanels;
+}
+function scheduleSectionRail() {
+  if (!sectionRailFrame) sectionRailFrame = window.requestAnimationFrame ? window.requestAnimationFrame(placeSectionRail) : setTimeout(placeSectionRail, 16);
+}
+function syncSectionRail({animate = true} = {}) {
+  if (!sectionRail) return;
+  sectionRail.set(currentSection(), {animate});
+  scheduleSectionRail();
+}
+function selectSection(section) {
+  if (section === currentSection()) { sectionRail?.acknowledge(section); return; }
+  S.section = section;
+  // Hide/show modules based on section.
+  const showReview = section === "review";
+  for (const mod of UI.canvas.querySelectorAll(".mod")) {
+    const key = mod.dataset.mod;
+    if (key === "board") continue; // board stays visible in all sections
+    mod.hidden = !showReview;
+  }
+  UI.section.hidden = showReview;
+  UI.playstyle.hidden = !showReview;
+  if (!showReview) renderPlaystyle();
+  syncSectionRail();
+}
+
+// Initialize section rail after the UI is built.
+function initSectionRail() {
+  if (!UI.sectionRail) return;
+  sectionRail = createSectionRail({
+    document: document,
+    onSelect: (id) => { if (id === "learn") { /* Learn placeholder — nothing yet */ } else selectSection(id); },
+    motion: () => S.settings.uiAnim !== false,
+  });
+  UI.sectionRail.hidden = false;
+  syncSectionRail({animate: false});
+  window.addEventListener("resize", scheduleSectionRail);
+  window.addEventListener("scroll", scheduleSectionRail, {capture: true, passive: true});
 }
 
 /* ---------------- Navigation ---------------- */

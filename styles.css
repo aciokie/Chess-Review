@@ -2176,3 +2176,74 @@ button.set-reset.inline { margin-top: 0; align-self: flex-start; padding: 3px 10
 .lc-status.solved { color: var(--q-best); }
 .lc-status.unsolved { color: color-mix(in oklab, var(--q-blunder) 65%, var(--ink-3)); }
 @media (prefers-reduced-motion: reduce) { .lib-panel { transition: none; } }
+
+/* ============================================================
+   Section rail — Review / Learn / Playstyle buttons beside panels
+   ============================================================ */
+.section-rail-mount { position: fixed; z-index: 55; pointer-events: none; }
+.section-rail { position: absolute; top: 0; left: 0; display: flex; flex-direction: column;
+  align-items: center; gap: 10px; padding: 8px 4px; border-radius: 12px;
+  background: color-mix(in oklab, var(--panel) 85%, transparent);
+  box-shadow: var(--soft-shadow); border: 1px solid color-mix(in oklab, var(--ink) 6%, transparent);
+  pointer-events: auto; }
+.section-rail.is-compact { flex-direction: row; padding: 4px 8px; height: auto; width: auto; }
+.section-rail-spark { position: absolute; left: 0; top: 0; width: 4px; height: 30px;
+  background: var(--accent); border-radius: 2px; opacity: 0; pointer-events: none; }
+.section-rail-thread { flex: none; width: 1px; height: 10px; background: color-mix(in oklab, var(--ink) 20%, transparent); }
+.section-btn { display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 6px 2px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-3);
+  cursor: pointer; font: 650 9px/1.2 var(--font-ui); text-transform: uppercase; letter-spacing: .02em;
+  transition: color .18s, background .12s; white-space: nowrap; }
+.section-btn:hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.section-btn.is-current { color: var(--accent); background: color-mix(in oklab, var(--accent) 12%, var(--panel-2)); }
+.section-btn.is-current[aria-current="page"] { background: color-mix(in oklab, var(--accent) 18%, var(--panel-2)); }
+.section-btn-disc { position: relative; width: 30px; height: 30px; border-radius: 8px;
+  background: color-mix(in oklab, var(--ink) 6%, transparent); display: grid; place-items: center;
+  border: 1px solid color-mix(in oklab, var(--ink) 10%, transparent); }
+.section-btn.is-current .section-btn-disc { background: var(--panel-2); border-color: var(--accent); }
+.section-btn svg { width: 18px; height: 18px; stroke-width: 1.6; }
+.section-btn.is-current svg { stroke: var(--accent); }
+
+/* Playstyle panel — aggregated library stats shown in the section column */
+.playstyle-panel { position: fixed; z-index: 55; pointer-events: none; }
+.playstyle-panel[hidden] { display: none !important; }
+.playstyle-panel { position: absolute; top: 10px; left: 10px; right: 10px; bottom: 10px;
+  overflow-y: auto; padding: 16px; pointer-events: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); }
+.playstyle-panel h3 { font-size: 13px; font-weight: 800; color: var(--accent); letter-spacing: .05em;
+  text-transform: uppercase; margin: 0 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line-soft); }
+.playstyle-empty { display: flex; flex-direction: column; align-items: center; justify-content: center;
+  height: 100%; color: var(--ink-3); text-align: center; gap: 10px; }
+.playstyle-empty p { font-size: 13px; line-height: 1.5; max-width: 260px; margin: 0; }
+.playstyle-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
+.playstyle-rate-row, .playstyle-top-row { display: flex; align-items: baseline; gap: 8px;
+  padding: 10px 12px; border-radius: 10px; background: color-mix(in oklab, var(--ink) 3%, var(--panel-2));
+  border: 1px solid color-mix(in oklab, var(--ink) 5%, transparent); }
+.playstyle-rate-value, .playstyle-top-value { font: 700 20px/1 var(--font-mono); color: var(--accent);
+  font-variant-numeric: tabular-nums; }
+.playstyle-rate-label, .playstyle-top-label { font-size: 11px; color: var(--ink-3); font-family: var(--font-ui); }
+.playstyle-rate-detail { margin-left: auto; font-size: 10px; color: var(--ink-2); font-family: var(--font-mono); }
+.playstyle-top-sub { margin-left: auto; font-size: 10px; color: var(--ink-2); }
+.playstyle-extremes { display: flex; gap: 10px; margin-top: 10px; }
+.playstyle-extreme { flex: 1; padding: 10px 12px; border-radius: 10px;
+  background: color-mix(in oklab, var(--ink) 3%, var(--panel-2));
+  border: 1px solid color-mix(in oklab, var(--ink) 5%, transparent); }
+.playstyle-extreme strong { display: block; font-size: 10px; color: var(--ink-3);
+  font-family: var(--font-ui); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+.playstyle-extreme-value { font: 700 18px/1 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.playstyle-extreme-sub { font-size: 10px; color: var(--ink-2); margin-top: 2px; }
+
+/* Soft card tint on playstyle blocks inside soft panels */
+.soft-card .playstyle-rate-row, .soft-card .playstyle-top-row, .soft-card .playstyle-extreme {
+  border-color: color-mix(in oklab, var(--ink) 5%, transparent); }
+
+/* Section rail active-section indicator */
+.section-btn.is-arriving { animation: section-arrive .5s ease both; }
+@keyframes section-arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Keep the section rail out of the way on small windows */
+@media (max-width: 1099.98px), (max-height: 599.98px) {
+  .section-rail-mount { display: none; }
+  .playstyle-panel { position: static; width: auto; height: auto; border: 0; box-shadow: none; margin-top: 12px; }
+}
