@@ -110,7 +110,7 @@ test('the live board carries the eval graph, live ratings, phases and a Resign p
   assert.ok(document.querySelectorAll('.player-strip .live-elo')[0].textContent.trim().length);
   assert.equal(document.querySelector('#graphMount').closest('.mod').hidden, false, 'the eval graph is shown');
   assert.ok(document.querySelector('#graphMount .evalgraph'), 'the graph is drawn');
-  assert.equal(document.querySelectorAll('.phase-line').length, 2, 'opening / middlegame / endgame per side');
+  assert.equal(document.querySelectorAll('.acc-phase-row').length, 3, 'opening / middlegame / endgame rows');
   assert.match(document.getElementById('meta').textContent, /Live/);
   assert.ok(document.querySelectorAll('.acc-val').length >= 2);
 });

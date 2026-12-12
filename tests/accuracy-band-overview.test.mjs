@@ -16,7 +16,7 @@ test('banded overview adds overall scores and uses the same five performance ban
   S.settings.accuracyDesign = 'phases-band';
   S.acc = {w: 95, b: 84};
   a.call('renderStats');
-  const cards = () => [...doc.querySelectorAll('.acc-band-card')];
+  const cards = () => [...doc.querySelectorAll('.acc-scorecard')];
   const categories = () => cards().map(card => card.dataset.phaseCategory);
   assert.deepEqual(categories(), ['excellent', 'good']);
   assert.deepEqual(cards().map(card => card.querySelector('.acc-band-score').textContent), ['95.0', '84.0']);
@@ -38,7 +38,7 @@ test('banded overview adds overall scores and uses the same five performance ban
   S.analyzing = false;
 
   S.settings.accuracyDesign = 'phases-modern'; a.call('renderStats');
-  assert.equal(doc.querySelector('.acc-band-overview'), null, 'the earlier phase view remains unchanged');
+  assert.equal(doc.querySelector('.acc-scorecards'), null, 'the earlier phase view remains unchanged');
 });
 
 test('unmodified Modern users migrate once; deliberate custom choices stay put', () => {

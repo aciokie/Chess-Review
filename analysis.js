@@ -5458,6 +5458,34 @@ function renderStats() {
   ));
   statsRefs = S.analyzing ? { expanded: S.qbreakExpanded, page, rows } : null;
   accuracyNavigation?.sync(page);
+// Circular accuracy gauge (SVG). value: 0-100 or null; busy: analyzing; banded: color ring by band.
+function accuracyDial(value, busy, { banded = false } = {}) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 120 120");
+  svg.setAttribute("aria-hidden", "true");
+  const band = banded && !busy ? accuracyBandCategory(value) : null;
+  const fillLength = busy || value == null ? 0 : 0.75 * Math.max(0, Math.min(100, value));
+  for (const [className, length] of [["acc-dial-track", 75], ["acc-dial-fill", fillLength]]) {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("cx", "60");
+    circle.setAttribute("cy", "60");
+    circle.setAttribute("r", "51");
+    circle.setAttribute("pathLength", "100");
+    circle.setAttribute("fill", "none");
+    circle.setAttribute("transform", "rotate(135 60 60)");
+    circle.setAttribute("class", className);
+    circle.setAttribute("stroke-dasharray", length + " 100");
+    if (className === "acc-dial-fill" && length === 0) circle.setAttribute("stroke-opacity", "0");
+    svg.append(circle);
+  }
+  const text = value == null ? "—" : value >= 100 ? "100" : value.toFixed(1);
+  return el("div", { class: "acc-dial",
+    "data-phase-category": band || null,
+    style: band ? { "--score-color": QUALITY[band].color } : null }, svg,
+    busy ? loaderNode("acc-val", "var(--accent)") : el("strong", { class: "acc-val" }, text),
+    el("span", { class: "acc-dial-label" }, "Accuracy"));
+}
+
 // Phases-modern accuracy overview (ported from upstream): a row per modern phase — balanced,
 // defending, winning, punish, bounce-back, only-moves — each showing the side's accuracy and move
 // count, plus clock-based metrics below (think average/longest, pressure, quick, deep). Display-only;
@@ -5474,23 +5502,38 @@ function accuracyBandCategory(value) {
 // estimate and the phase line, then ONE two-sided table for the situations and the clock. Rows with no
 // data for either player are left out once the review is done, so an empty measure costs no space.
 function renderBandOverview(sides, stats, analyzing, phaseLine) {
-  const cards = el("div", { class: "acc-band-overview", role: "group", "aria-label": "Overall accuracy" },
+  const dials = el("div", { class: "acc-scorecards", role: "group", "aria-label": "Overall accuracy" },
     ...sides.map(side => {
       const value = S.acc[side], band = analyzing ? null : accuracyBandCategory(value);
       const estimate = analyzing ? null : ratingEstimate(side);
       const score = analyzing ? "…" : !Number.isFinite(value) ? "—" : value >= 100 ? "100" : value.toFixed(1);
       const label = `${S.players[side].name}: ${score} accuracy` + (band ? `, ${categoryName(band)}` : "");
-      return el("div", { class: "acc-band-card", "data-phase-category": band, "aria-label": label,
+      return el("div", { class: "acc-scorecard", "data-phase-category": band || null, "aria-label": label,
         style: band ? { "--score-color": QUALITY[band].color } : null },
-        el("div", { class: "acc-band-top" },
-          el("span", { class: "acc-side " + side, "aria-hidden": "true" }),
-          el("span", { class: "acc-band-player", title: S.players[side].name }, S.players[side].name)),
-        el("div", { class: "acc-band-main" },
+        accuracyDial(value, analyzing, { banded: true }),
+        el("div", { class: "acc-band-info" },
+          el("strong", { class: "acc-elo-label", onmouseenter: (e) => showInfoTip(e.currentTarget, "Accuracy", ACCURACY_INFO), onmouseleave: hideQTip },
+            S.players[side].name),
           el("strong", { class: "acc-band-score acc-val", onmouseenter: (e) => showInfoTip(e.currentTarget, "Accuracy", ACCURACY_INFO), onmouseleave: hideQTip }, score),
-          el("span", { class: "acc-band-label" }, "Overall accuracy"),
-          el("span", { class: "acc-band-rating", onmouseenter: (e) => showInfoTip(e.currentTarget, "Estimated Elo", eloInfoText()), onmouseleave: hideQTip },
-            analyzing ? "≈ … Elo" : "≈ " + (estimate ?? "—") + " Elo")),
-        phaseLine ? phaseLine(side) : null);
+          el("span", { class: "acc-estimate", onmouseenter: (e) => showInfoTip(e.currentTarget, "Estimated Elo", eloInfoText()), onmouseleave: hideQTip },
+            analyzing ? "≈ … Elo" : "≈ " + (estimate ?? "—") + " Elo")));
+    }));
+  // Per-phase breakdown below the dials (Opening / Middlegame / Endgame).
+  const phaseRows = el("div", { class: "acc-phases", "aria-label": "Accuracy by game phase" },
+    ...PHASES.map((p, i) => {
+      const values = sides.map(side => S.phaseAcc?.[side]?.[p]);
+      const scores = values.map(value => analyzing ? "···" : (value == null ? "—" : value.toFixed(1)));
+      const labels = ["Opening", "Middlegame", "Endgame"];
+      const elos = sides.map((side, si) => {
+        const e = S.phaseElo?.[side]?.[p];
+        return analyzing ? "…" : (e == null ? "—" : "≈ " + e);
+      });
+      return el("div", { class: "acc-phase-row", "data-phase": p },
+        el("span", { class: "acc-phase-label" }, labels[i]),
+        el("span", { class: "acc-phase-value" }, scores[0]),
+        el("span", { class: "acc-phase-value right" }, scores[1]),
+        el("span", { class: "acc-phase-elo" }, elos[0]),
+        el("span", { class: "acc-phase-elo right" }, elos[1]));
     }));
   const pct = v => v == null ? "–" : v.toFixed(0) + "%";
   const cell = (c, i, lead) => el("span", { class: "acc-cmp-v" + (i ? " right" : "") + (lead === i ? " lead" : ""),
@@ -5515,7 +5558,7 @@ function renderBandOverview(sides, stats, analyzing, phaseLine) {
     head("By situation"),
     ...(situationRows.length ? situationRows : [el("p", { class: "acc-cmp-empty" }, "No scored decisions to group yet.")]),
     clockRows.length ? head("On the clock") : null, ...clockRows);
-  return el("div", { class: "acc-modern acc-band" }, cards, table);
+  return el("div", { class: "acc-modern acc-band" }, dials, phaseRows, table);
 }
 function renderPhaseModernOverview(sides, analyzing, banded = false, phaseLine = null) {
   if (banded) return renderBandOverview(sides, sides.map(side => phaseModernStats(side)), analyzing, phaseLine);
