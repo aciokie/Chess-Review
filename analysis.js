@@ -8986,23 +8986,26 @@ function renderPlaystyle() {
 let sectionRail = null;
 let sectionRailFrame = 0;
 function currentSection() { return S.section; }
-function sectionRailTarget() {
-  if (!UI.canvas) return null;
-  const rects = [...UI.canvas.querySelectorAll(".mod")]
-    .filter(mod => !mod.hidden && getComputedStyle(mod).display !== "none")
-    .map(mod => mod.getBoundingClientRect()).filter(rect => rect.width && rect.height);
-  if (!rects.length) return null;
-  const left = Math.min(...rects.map(r => r.left));
-  const right = Math.max(...rects.map(r => r.right));
-  const top = Math.min(...rects.map(r => r.top)), bottom = Math.max(...rects.map(r => r.bottom));
-  return {left, top, right, bottom, width: right - left, height: bottom - top};
-}
+// Position the section rail at a reliable visible spot on the right side of the screen,
+// beside the panels. Upstream's rect-based placement can land off-screen when panel
+// dimensions are zero or the window is narrow, so we use a fixed right-side position.
 function placeSectionRail() {
   sectionRailFrame = 0;
   if (!sectionRail || !sectionRail.element.isConnected) return;
+  const nav = sectionRail.element;
+  const width = window.innerWidth || 0;
+  const height = window.innerHeight || 0;
   const topbar = document.querySelector(".topbar")?.getBoundingClientRect();
-  const besidePanels = sectionRail.place(sectionRailTarget(), {top: topbar?.bottom || 0, hidden: S.reorganize || S.section !== "review"});
-  return besidePanels;
+  const top = Math.max((topbar?.bottom || 60) + 16, 20);
+  const railWidth = 150;
+  const railHeight = Math.min(420, height - top - 20);
+  const left = Math.max(10, width - railWidth - 16);
+  // Always visible on screens wide enough; hidden on small screens via CSS media query.
+  nav.style.left = `${Math.round(left)}px`;
+  nav.style.top = `${Math.round(top)}px`;
+  nav.style.height = `${Math.round(railHeight)}px`;
+  nav.style.width = "auto";
+  nav.hidden = false;
 }
 function scheduleSectionRail() {
   if (!sectionRailFrame) sectionRailFrame = window.requestAnimationFrame ? window.requestAnimationFrame(placeSectionRail) : setTimeout(placeSectionRail, 16);
