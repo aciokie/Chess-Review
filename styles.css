@@ -980,15 +980,17 @@ button.gstat-jump:focus-visible { outline: 2px solid var(--accent); outline-offs
 /* Per-phase breakdown below the dials (Opening / Middlegame / Endgame). */
 .acc-phases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 6px 0 0;
   padding: 6px 0 0; border-top: 1px solid color-mix(in oklab, var(--ink) 7%, transparent); }
-.acc-phase-row { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+.acc-phase-row { display: flex; align-items: center; gap: 8px;
   padding: 4px 0; font-size: 12px; border-bottom: 1px solid color-mix(in oklab, var(--ink) 5%, transparent); }
 .acc-phase-row:last-child { border-bottom: 0; }
 .acc-phase-label { color: var(--ink-3); font-family: var(--font-ui); font-size: 10.5px;
-  letter-spacing: .04em; text-transform: uppercase; }
-.acc-phase-value { font: 600 13px/1 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }
-.acc-phase-value.right { text-align: right; }
-.acc-phase-elo { color: var(--ink-3); font: 500 10px/1.2 var(--font-mono); }
-.acc-phase-elo.right { text-align: right; }
+  letter-spacing: .04em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.acc-phase-value { font: 600 13px/1 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums;
+  min-width: 0; flex: 0 1 auto; }
+.acc-phase-value.right { display: inline-block; width: 0; flex: 1 1 auto; text-align: right; }
+.acc-phase-elo { color: var(--ink-3); font: 500 10px/1.2 var(--font-mono); min-width: 0; flex: 0 1 auto; }
+.acc-phase-elo.right { display: inline-block; width: 0; flex: 1 1 auto; text-align: right; }
 .qbreak-toggle {
   margin-top: 4px; width: 100%; display: grid; place-items: center;
   background: none; border: 0; cursor: pointer; color: var(--ink-3);

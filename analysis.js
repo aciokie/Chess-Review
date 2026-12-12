@@ -9022,8 +9022,8 @@ function selectSection(section) {
     if (key === "board") continue; // board stays visible in all sections
     mod.hidden = !showReview;
   }
-  UI.section.hidden = showReview;
-  UI.playstyle.hidden = !showReview;
+  UI.sectionRail.hidden = false;   // rail always visible
+  UI.playstyle.hidden = showReview; // playstyle hidden when reviewing
   if (!showReview) renderPlaystyle();
   syncSectionRail();
 }
