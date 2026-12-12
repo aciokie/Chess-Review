@@ -9036,6 +9036,7 @@ function initSectionRail() {
     onSelect: (id) => { if (id === "learn") { /* Learn placeholder — nothing yet */ } else selectSection(id); },
     motion: () => S.settings.uiAnim !== false,
   });
+  UI.sectionRail.appendChild(sectionRail.element);
   UI.sectionRail.hidden = false;
   syncSectionRail({animate: false});
   window.addEventListener("resize", scheduleSectionRail);
