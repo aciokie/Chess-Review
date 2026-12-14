@@ -528,6 +528,85 @@
       .playstyle-extreme-sub { font-size: 10px; color: var(--ink-2); margin-top: 2px; }
       .playstyle-empty { display: flex; flex-direction: column; align-items: center; justify-content: center;
         height: 100%; color: var(--ink-3); text-align: center; gap: 10px; }
+
+      /* ---------- 12. Glass surfaces (fluent) ----------
+         Translucent, depth-layered surfaces that sit atop the dark canvas. Applied per-panel or
+         per-card with the .glass / .glass-card / .glass-rail classes; colours come from the existing
+         token ladder so nothing looks bolted on. */
+      .glass { position: relative; overflow: hidden; }
+      .glass::before { /* frosted backing */
+        content: ""; position: absolute; inset: 0;
+        background: color-mix(in oklab, var(--panel) 62%, var(--bg));
+        backdrop-filter: blur(18px) saturate(130%);
+        -webkit-backdrop-filter: blur(18px) saturate(130%);
+        border-radius: inherit; z-index: 0; pointer-events: none;
+      }
+      .glass::after { /* subtle top/left hairline */
+        content: ""; position: absolute; inset: 0;
+        border: 1px solid color-mix(in oklab, var(--ink-2) 14%, transparent);
+        border-bottom-color: color-mix(in oklab, var(--ink-2) 6%, transparent);
+        border-right-color: color-mix(in oklab, var(--ink-2) 6%, transparent);
+        border-radius: inherit; z-index: 1; pointer-events: none;
+      }
+      .glass > * { position: relative; z-index: 2; }
+
+      .glass-panel {
+        background: color-mix(in oklab, var(--panel-2) 60%, var(--panel));
+        border: 1px solid color-mix(in oklab, var(--ink-2) 10%, transparent);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-1);
+        animation: rise .5s var(--ease) both;
+        overflow-x: auto;
+      }
+      .glass-panel > h3 { display: flex; align-items: center; gap: 8px; }
+      .glass-panel > h3::before { content: ""; width: 3px; height: 13px; border-radius: 999px;
+        background: linear-gradient(180deg, var(--accent), var(--accent-strong)); }
+
+      .glass-card {
+        position: relative; overflow: hidden;
+        background: color-mix(in oklab, var(--panel-2) 58%, transparent);
+        border: 1px solid color-mix(in oklab, var(--ink-2) 8%, transparent);
+        border-radius: var(--radius); padding: 15px 16px 12px;
+        transition: transform var(--dur) var(--ease), border-color var(--dur) var(--ease),
+                    box-shadow var(--dur) var(--ease);
+        animation: rise .5s var(--ease) both; animation-delay: calc(var(--i, 0) * 40ms);
+      }
+      .glass-card::before {
+        content: ""; position: absolute; inset: 0 0 auto 0; height: 1px;
+        background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--accent) 30%, transparent), transparent);
+        z-index: 1;
+      }
+      .glass-card:hover { transform: translateY(-2px); border-color: color-mix(in oklab, var(--accent) 22%, transparent);
+        box-shadow: 0 12px 32px -12px rgba(0,0,0,.55); }
+      .glass-card .k { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-4); font-weight: 700;
+        display: flex; align-items: center; gap: 6px; }
+      .glass-card .v { font-size: 33px; font-weight: 600; letter-spacing: -1.1px; line-height: 1.05;
+        font-variant-numeric: tabular-nums; color: var(--ink); }
+      .glass-card .h { font-size: 11.5px; color: var(--ink-3); margin-top: 4px; }
+      .glass-card .spark { height: 30px; margin: 6px -4px -4px; }
+      .glass-card.good .v { color: var(--accent); }
+      .glass-card.bad .v { color: var(--loss); }
+      .glass-card.hot::before { background: radial-gradient(circle, var(--accent-glow), transparent 65%); opacity: .6; }
+      .glass-card.hot::after { content: ""; position: absolute; inset: -30% -10% auto auto; width: 140px; height: 140px;
+        background: radial-gradient(circle, color-mix(in oklab, var(--accent) 40%, transparent), transparent 60%);
+        opacity: .35; z-index: 0; pointer-events: none; }
+
+      .glass-rail { /* sidebar / jump list surfaces */
+        background: color-mix(in oklab, var(--panel-2) 70%, transparent);
+        border: 1px solid color-mix(in oklab, var(--ink-2) 6%, transparent);
+        border-radius: var(--radius-lg);
+        backdrop-filter: blur(12px) saturate(120%);
+        -webkit-backdrop-filter: blur(12px) saturate(120%);
+      }
+
+      /* Fluent glow tokens used by glass accents. */
+      .glass-glow { position: absolute; border-radius: 999px; filter: blur(28px); opacity: .35; z-index: 0;
+        pointer-events: none; }
+      .glass-glow.accent { background: color-mix(in oklab, var(--accent) 28%, transparent); }
+      .glass-glow.ink { background: color-mix(in oklab, var(--ink-2) 16%, transparent); }
+
+      @media (prefers-reduced-motion: reduce) { .glass-card, .glass-panel { animation: none; } }
+      @media print { .glass::before, .glass::after { display: none; } .glass { background: var(--panel); } }
     </style>
   </head>
   <body>
