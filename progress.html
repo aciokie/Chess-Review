@@ -529,6 +529,14 @@
       .playstyle-empty { display: flex; flex-direction: column; align-items: center; justify-content: center;
         height: 100%; color: var(--ink-3); text-align: center; gap: 10px; }
 
+      /* Blunder patterns within the Playstyle panel */
+      .playstyle-blunders { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+      .playstyle-blunders h4 { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-4); font-weight: 700; margin: 0 0 10px; padding-left: 2px; }
+      .playstyle-blunder-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+      .playstyle-blunder-stat { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 10px; background: color-mix(in oklab, var(--ink) 3%, var(--panel-2)); border: 1px solid color-mix(in oklab, var(--ink) 5%, transparent); }
+      .playstyle-blunder-stat strong { font: 700 20px/1 var(--font-mono); color: var(--accent); font-variant-numeric: tabular-nums; }
+      .playstyle-blunder-stat span { font-size: 11px; color: var(--ink-3); }
+
       /* ---------- 12. Glass surfaces (fluent) ----------
          Translucent, depth-layered surfaces that sit atop the dark canvas. Applied per-panel or
          per-card with the .glass / .glass-card / .glass-rail classes; colours come from the existing

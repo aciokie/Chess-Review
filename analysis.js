@@ -15,7 +15,7 @@ import { calibratedReview, scoringEvidenceComplete } from "./lib/calibrated-revi
 import { analyseCalibratedPosition } from "./lib/calibrated-search.js";
 import { isSf19Build, SF19_DEPTH } from "./lib/scoring-builds.js";
 import { moveGrade } from "./lib/move-grades.js";
-import { gameStatistics } from "./lib/game-statistics.js";
+import { gameStatistics, gamePhases } from "./lib/game-statistics.js";
 import { detectMotifs, MOTIF_TYPES } from "./lib/tactical-motifs.js";
 import { rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY } from "./lib/player-history.js";
 import { identityForGame } from "./lib/identity.js";
@@ -8622,6 +8622,46 @@ function persistReviewSnapshot(snapshot) {
   return pending;
 }
 
+// Blunder pattern summary for one side of one game: when blunders happen (phase, material
+// situation), what motifs were missed, and which plies. Computed once at save time so the
+// Progress page can aggregate across the library without re-reading per-game analysis blobs.
+function blunderProfile(side, positions, classif, motifs, evals) {
+  const phases = gamePhases(positions);
+  const ERRORS = new Set(["inacc", "mistake", "miss", "blunder"]);
+  const blunders = [];
+  for (let i = 1; i <= positions.length - 1; i++) {
+    if (positions[i]?.color !== side) continue;
+    const cls = classif?.[i];
+    if (!cls || !ERRORS.has(cls)) continue;
+    // Material balance before the move: sum piece values for each side.
+    const beforeCp = evals?.[i - 1]?.cp;
+    const meAhead = (side === "w" && beforeCp != null && beforeCp > 50)
+      || (side === "b" && beforeCp != null && beforeCp < -50);
+    const meBehind = (side === "w" && beforeCp != null && beforeCp < -50)
+      || (side === "b" && beforeCp != null && beforeCp > 50);
+    const phase = phases[i - 1] || "opening";
+    const moveMotifs = (motifs?.[i] || []).map((m) => m.type);
+    blunders.push({ ply: i, cls, phase,
+      ahead: meAhead, behind: meBehind, equal: !meAhead && !meBehind,
+      motifs: moveMotifs, san: positions[i]?.san || "" });
+  }
+  const byPhase = { opening: 0, middlegame: 0, endgame: 0 };
+  const bySituation = { ahead: 0, behind: 0, equal: 0 };
+  const byMotif = {};
+  for (const b of blunders) {
+    byPhase[b.phase] = (byPhase[b.phase] || 0) + 1;
+    if (b.ahead) bySituation.ahead++;
+    else if (b.behind) bySituation.behind++;
+    else bySituation.equal++;
+    for (const m of b.motifs) byMotif[m] = (byMotif[m] || 0) + 1;
+  }
+  return {
+    count: blunders.length,
+    byPhase, bySituation, byMotif,
+    plies: blunders.map((b) => b.ply),
+  };
+}
+
 function saveToLibrary() {
   try {
     if (!S.pgn || S.meta?.explore || S.total === 0 || S.analyzing || S.analysisError
@@ -8704,6 +8744,10 @@ function saveToLibrary() {
       // The ply of each side's worst decision (null for a clean game), for "jump to the move" links.
       myWorst: worstFor(S.meSide),
       opWorst: worstFor(opSide),
+      // Blunder pattern summary for the analyzed side: when and how blunders happen,
+      // so the Progress page can surface recurring weaknesses without re-reading the
+      // full per-game analysis blobs.
+      myBlunders: blunderProfile(S.meSide, S.positions, S.classif, S.motifs, S.evals, PHASES),
     };
     const writes = { [analysisCacheKey(id)]: {
       pgn: S.pgn, settingsKey: analysisSettingsKey(), engineBuild: S.activeEngineBuild,

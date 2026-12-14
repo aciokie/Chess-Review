@@ -18,7 +18,7 @@ import {
   createBackup, parseBackup, mergeLibraries, replaceLibrary, backupSummary,
   restorableSettingsKeys, BACKUP_KEYS,
 } from "./lib/library-backup.js";
-import { computePlaystyleStats, playstylePercent, playstyleAcc, playstyleElo } from "./lib/playstyle.js";
+import { computePlaystyleStats, computeBlunderProfile, playstylePercent, playstyleAcc, playstyleElo } from "./lib/playstyle.js";
 
 const libraryStore = createLibraryStore({storage: browserAPI.storage.local});
 
@@ -769,6 +769,7 @@ function renderProgress(records, tracked) {
 // Playstyle section: aggregates the saved library into a personal playstyle profile.
 function renderPlaystyle(records) {
   const stats = computePlaystyleStats(records);
+  const blunders = computeBlunderProfile(records);
   if (!stats || stats.empty) {
     return el("div", { class: "panel playstyle-empty" },
       el("h3", {}, "Playstyle"),
@@ -800,6 +801,26 @@ function renderPlaystyle(records) {
       el("strong", {}, "Lowest rating"),
       el("span", { class: "playstyle-extreme-value" }, stats.worstElo.elo != null ? playstyleElo(stats.worstElo.elo) : "—"),
       el("span", { class: "playstyle-extreme-sub" }, stats.worstElo.game ? `vs ${stats.worstElo.game.opName}` : "—")));
+  const blunderPanel = blunders.totalGames > 0 ? el("div", { class: "playstyle-blunders" },
+    el("h4", {}, "Blunder patterns"),
+    el("div", { class: "playstyle-blunder-grid" },
+      el("div", { class: "playstyle-blunder-stat" },
+        el("strong", {}, blunders.totalBlunders),
+        el("span", {}, "blunders in " + blunders.totalGames + " games")),
+      el("div", { class: "playstyle-blunder-stat" },
+        el("strong", {}, blunders.blundersPerGame != null ? blunders.blundersPerGame : "—"),
+        el("span", {}, "per game")),
+      blunders.topMotif ? el("div", { class: "playstyle-blunder-stat" },
+        el("strong", {}, blunders.topMotif.type),
+        el("span", {}, blunders.topMotif.count + " missed")) : null,
+      el("div", { class: "playstyle-blunder-stat" },
+        el("strong", {}, blunders.byPhase.middlegame + blunders.byPhase.opening + blunders.byPhase.endgame > 0
+          ? "Middlegame" : "—"),
+        el("span", {}, blunders.byPhase.middlegame + " middlegame · " + blunders.byPhase.opening + " opening · " + blunders.byPhase.endgame + " endgame")),
+      el("div", { class: "playstyle-blunder-stat" },
+        el("strong", {}, blunders.bySituation.behind > blunders.bySituation.ahead ? "Behind" : blunders.bySituation.ahead > 0 ? "Ahead" : "—"),
+        el("span", {}, blunders.bySituation.ahead + " ahead · " + blunders.bySituation.behind + " behind · " + blunders.bySituation.equal + " equal")),
+    )) : null;
   return el("div", { class: "panel playstyle-panel" },
     el("h3", {}, "Playstyle"),
     el("div", { class: "playstyle-grid" },
@@ -814,7 +835,8 @@ function renderPlaystyle(records) {
         stats.topOpponent && stats.topOpponent.count ? `${stats.topOpponent.count} games` : "0 games"),
       topRow("Busiest month", stats.topMonth && stats.topMonth.name ? stats.topMonth.name : "—",
         stats.topMonth && stats.topMonth.count ? `${stats.topMonth.count} games` : "0 games")),
-    extremes);
+    extremes,
+    blunderPanel);
 }
 // Local mean for the grade card (lib/progress.js keeps its own private one).
 function meanOf(values) {
