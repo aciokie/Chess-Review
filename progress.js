@@ -18,6 +18,7 @@ import {
   createBackup, parseBackup, mergeLibraries, replaceLibrary, backupSummary,
   restorableSettingsKeys, BACKUP_KEYS,
 } from "./lib/library-backup.js";
+import { computePlaystyleStats, playstylePercent, playstyleAcc, playstyleElo } from "./lib/playstyle.js";
 
 const libraryStore = createLibraryStore({storage: browserAPI.storage.local});
 
@@ -760,9 +761,52 @@ function renderProgress(records, tracked) {
   add("sec-phases", "Moves", "Accuracy by phase", phasePanel(records));
   add("sec-games", "Archive", "Every game", gamesPanel(records));
   add("sec-records", "Records", "Personal bests", bestsPanel(records, tracked));
+  add("sec-playstyle", "Profile", "Your playstyle", renderPlaystyle(records));
   _animatedOnce = true;
   return sections;
 }
+
+// Playstyle section: aggregates the saved library into a personal playstyle profile.
+function renderPlaystyle(records) {
+  const stats = computePlaystyleStats(records);
+  if (!stats || stats.empty) {
+    return el("div", { class: "panel playstyle-empty" },
+      el("h3", {}, "Playstyle"),
+      el("p", {}, "No analyzed games in your library yet. Analyze games to build your playstyle profile."));
+  }
+  const rateRow = el("div", { class: "playstyle-rate-row" },
+    el("strong", { class: "playstyle-rate-value" }, playstylePercent(stats.winRate)),
+    el("span", { class: "playstyle-rate-label" }, `Win rate · ${stats.total} games`),
+    el("span", { class: "playstyle-rate-detail" },
+      `${playstylePercent(stats.whiteWinRate)} as White · ${playstylePercent(stats.blackWinRate)} as Black`));
+  const topRow = (label, value, sub) => el("div", { class: "playstyle-top-row" },
+    el("span", { class: "playstyle-top-label" }, label),
+    el("strong", { class: "playstyle-top-value" }, value),
+    sub ? el("span", { class: "playstyle-top-sub" }, sub) : null);
+  const extremes = el("div", { class: "playstyle-extremes" },
+    el("div", { class: "playstyle-extreme" },
+      el("strong", {}, "Best accuracy"),
+      el("span", { class: "playstyle-extreme-value" }, playstyleAcc(stats.bestAcc.acc)),
+      el("span", { class: "playstyle-extreme-sub" }, `vs ${stats.bestAcc.game.opName}`)),
+    el("div", { class: "playstyle-extreme" },
+      el("strong", {}, "Highest rating"),
+      el("span", { class: "playstyle-extreme-value" }, playstyleElo(stats.bestElo.elo)),
+      el("span", { class: "playstyle-extreme-sub" }, `vs ${stats.bestElo.game.opName}`)));
+  return el("div", { class: "panel playstyle-panel" },
+    el("h3", {}, "Playstyle"),
+    el("div", { class: "playstyle-grid" },
+      rateRow,
+      topRow("Average accuracy", playstyleAcc(stats.avgAcc),
+        `Estimated Elo ${playstyleElo(stats.avgElo)}`),
+      topRow("Favorite opening", stats.topOpening && stats.topOpening.name ? stats.topOpening.name : "—",
+        stats.topOpening && stats.topOpening.count ? `${stats.topOpening.count} games` : "0 games"),
+      topRow("Time control", stats.topTimeControl && stats.topTimeControl.name ? stats.topTimeControl.name : "—",
+        stats.topTimeControl && stats.topTimeControl.count ? `${stats.topTimeControl.count} games` : "0 games"),
+      topRow("Most played opponent", stats.topOpponent && stats.topOpponent.name ? stats.topOpponent.name : "—",
+        stats.topOpponent && stats.topOpponent.count ? `${stats.topOpponent.count} games` : "0 games"),
+      topRow("Busiest month", stats.topMonth && stats.topMonth.name ? stats.topMonth.name : "—",
+        stats.topMonth && stats.topMonth.count ? `${stats.topMonth.count} games` : "0 games")),
+    extremes);
 // Local mean for the grade card (lib/progress.js keeps its own private one).
 function meanOf(values) {
   const clean = values.filter((v) => v != null);
