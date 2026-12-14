@@ -807,6 +807,7 @@ function renderPlaystyle(records) {
       topRow("Busiest month", stats.topMonth && stats.topMonth.name ? stats.topMonth.name : "—",
         stats.topMonth && stats.topMonth.count ? `${stats.topMonth.count} games` : "0 games")),
     extremes);
+}
 // Local mean for the grade card (lib/progress.js keeps its own private one).
 function meanOf(values) {
   const clean = values.filter((v) => v != null);
