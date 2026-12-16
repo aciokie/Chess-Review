@@ -46,7 +46,7 @@ test('each category renders its own sections and a reset', (t) => {
   a.call('selectSettingsCategory', 'engine');
   assert.deepEqual(heads(a), ['Search', 'Move classification', 'Accuracy points', 'Engine']);
   a.call('selectSettingsCategory', 'developer');
-  assert.deepEqual(heads(a), ['Screen-size preview']);
+  assert.deepEqual(heads(a), ['Keyboard shortcuts', 'Screen-size preview']);
   // Every category ends with its own reset button.
   for (const id of ['visual', 'review', 'engine', 'sound']) {
     a.call('selectSettingsCategory', id);

@@ -143,6 +143,16 @@ CI gate (`.github/workflows/verify.yml`, ubuntu-24.04 + Node 22; `package.json` 
 - `npm run build` re-runs the engine checksum verification itself (`package.mjs` imports `verify-engines.mjs`) and writes `web-ext-artifacts/latest-release.json` — the record `npm run test:browsers` reads. Every build makes a **new** `release-<version>-<random>/` directory (a rebuild can never overwrite a shipped ZIP); `RELEASE.md` is the release checklist and describes the per-release records
 - The Firefox ZIP **strips `offscreen`** from `permissions` (Firefox has no such API; `lib/preview-runner.js` falls back to running the preview engine in its module background page). That is why `npm run lint`'s single Firefox warning about the unknown permission is accepted — Chrome needs it, and both halves work.
 
+## Suggested upgrades (low-risk, non-scoring)
+
+These do not touch the depth-22 scoring protocol or engine pool. All five are now **implemented**:
+
+- **Keyboard shortcut customization** — `shortcutLaunch` and `shortcutUndo` added to `DEFAULT_SETTINGS` in `analysis.js`. Launch shortcut applied by `background.js` via `chrome.commands.update()` on startup and on settings change. Undo shortcut read from `S.settings.shortcutUndo` in the global keydown handler via `shortcutMatches()`. UI in `developerSettings()` (Developer tools category).
+- **Export annotated PGN** — `exportAnnotatedPgn()` in `analysis.js` writes the current review as PGN with `[%eval]`, `[%caml]`, and move-category comments. Button added to the controls bar next to the undo button for completed reviews.
+- **Search/filter library** — `S.libSearch`, `S.libEco`, `S.libDateFrom`, `S.libDateTo` filter state added to `S`. Applied in `libRecords()`. UI controls (text input, ECO input, date from/to) added to `renderLibrary()`.
+- **Move timing / time pressure chart** — `showTiming` setting added to `DEFAULT_SETTINGS`. `renderTimingChart()` in `analysis.js` draws seconds-per-move bars beneath the eval graph from `S.clocks` data. Toggle in Visual → Layout settings.
+- **Print / PDF export** — `@media print` stylesheet added to `styles.css` that hides UI chrome and formats the board, accuracy, move list, and graph for printing. "Print" button added to the controls bar (calls `window.print()`).
+
 ## CI (GitHub Actions)
 - `.github/workflows/verify.yml` (ubuntu-24.04, Node 22) runs the gate above on every push to `main` and every PR. Changing `data/calibration.json` without regenerating the public models fails the offline replay
 - `.github/workflows/native-engine.yml` (windows-latest) runs the full `npm test` + `node scripts/native-host-smoke.mjs`; on `v*` tags it compiles the helper and publishes `ChessReview-NativeEngine-Windows.zip` to Releases. It has never produced that asset: the only `v*` tag (`v0.1.0-stable`) predates the workflow and has no release, and the repo's single release is a source-snapshot tarball. So nothing in the extension may link to it — see the native section

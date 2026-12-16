@@ -13,6 +13,18 @@ import { createButtonPreviewService } from "./lib/button-preview-service.js";
 import { createPreviewRunner } from "./lib/preview-runner.js";
 import { rememberAccount, siteForUrl } from "./lib/identity.js";
 
+// Apply any user-customized launch shortcut (overrides manifest.json's static suggested_key).
+// Runs once when the service worker starts. Firefox MV3 has no commands API; guard with typeof.
+async function applyStoredShortcut() {
+  try {
+    const { shortcutLaunch } = await browserAPI.storage.local.get("shortcutLaunch");
+    if (shortcutLaunch && typeof browserAPI.commands?.update === "function") {
+      await browserAPI.commands.update({ name: "analyze-current", shortcut: shortcutLaunch });
+    }
+  } catch { /* best-effort; manifest fallback still works */ }
+}
+applyStoredShortcut();
+
 // The post-game preview: a bounded local estimate of a finished game's accuracy and badge tally,
 // shown under the in-page review button. It is never review evidence and never touches saved reviews.
 const buttonPreviews = createButtonPreviewService({
@@ -55,6 +67,17 @@ browserAPI.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender.frameId === 0 && sender.tab && site && site === msg.site) {
       rememberAccount(browserAPI.storage.local, site, msg.name, msg.via).catch(() => {});
     }
+    return;
+  }
+  if (msg?.type === "updateCommandShortcut" && msg.command && msg.shortcut) {
+    // The analysis page saved a new launch shortcut; apply it to the registered command.
+    (async () => {
+      try {
+        if (typeof browserAPI.commands?.update === "function") {
+          await browserAPI.commands.update({ name: msg.command, shortcut: msg.shortcut });
+        }
+      } catch {}
+    })();
     return;
   }
   if (msg && msg.type === "openShared" && msg.payload && msg.payload.pgn) {

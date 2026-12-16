@@ -487,6 +487,12 @@ const DEFAULT_SETTINGS = {
   // --- Displayed accuracy: points per category (Best/Brilliant/Great/Book are always 100). The
   // shown game accuracy is the average of these; the Elo estimate uses the win%-based accuracy, not these. ---
   accExcellent: 90, accGood: 70, accInacc: 30, accMiss: 30, accMistake: 20, accBlunder: 0,
+  // Keyboard shortcuts (user-remappable). The launch shortcut is applied by the background
+  // service worker on startup via chrome.commands.update(); the undo shortcut is read here
+  // in the global keydown handler. Both default to the original hardcoded values.
+  shortcutLaunch: "Ctrl+Shift+Y", shortcutUndo: "Ctrl+Z",
+  // Show a time-per-move bar chart beneath the eval graph. Clock data comes from [%clk] PGN comments.
+  showTiming: false,
 };
 // Keys reset by "Reset engine defaults" (everything in the Engine tab), and their default values.
 const ENGINE_SETTING_KEYS = [
@@ -594,6 +600,8 @@ const ICONS = {
   cpu: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4" rx="1"/></svg>`,
   sound: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m11 4-5 4H3v8h3l5 4V4Zm4 4a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>`,
   code: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>`,
+  export: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  print: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 21H4a2 2 0 0 1-2-2v5a2 2 0 0 1 2 2h16a2 2 0 0 1 2-2v-5a2 2 0 0 1-2-2h-2"/><rect x="13" y="13" width="4" height="4" rx="1"/></svg>`,
 };
 
 /* ---------------- DOM helper ---------------- */
@@ -953,6 +961,7 @@ const S = {
   // Library (left hover-sidebar): the saved games + the active sort/filter selection.
   library: [], libraryCount: 0, libraryFilteredCount: 0, libraryRoom: LIBRARY_LIMIT, libraryNonOwnerCount: 0,
   libSort: "history", libResult: "all", libType: "all", libPage: 0,
+  libSearch: "", libEco: "", libDateFrom: "", libDateTo: "",
   libraryNotice: "", ownerStatus: "unknown", ownerSource: "unknown",
   // Section rail: Review / Learn / Playstyle. "review" shows the normal analysis panels;
   // "playstyle" shows aggregated library stats; "learn" is a placeholder.
@@ -2833,6 +2842,55 @@ function exportPanelLayout() {
 // same form saveLayout() stores. Panels missing from the file keep the current box; boxes for panels
 // this build has no module for are ignored the same way. A file that is not a layout, or that carries
 // an invalid box, is refused whole — never half-applied.
+/* ---------------- Annotated PGN export ----------------
+   Writes the current review as a PGN with engine evals, centipawn loss and move-category
+   comments baked in, so the review can be re-imported elsewhere or shared as an annotated file. */
+function exportAnnotatedPgn() {
+  if (!S.pgn || S.total === 0) return;
+  const headers = { ...S.headers };
+  headers["Annotator"] = "Chess Review";
+  try { headers["Source"] = "Chess Review " + chrome.runtime.getManifest().version; } catch {}
+  const lines = [];
+  for (const [k, v] of Object.entries(headers)) {
+    if (v == null || v === "") continue;
+    lines.push(`[${k} "${String(v).replace(/"/g, '\\"')}"]`);
+  }
+  lines.push("");
+  for (let ply = 1; ply <= S.total; ply++) {
+    const p = S.positions[ply];
+    if (!p || !p.san) continue;
+    const moveNum = ply % 2 === 1 ? `${(ply + 1) / 2}. ` : "";
+    const san = p.san;
+    const ann = [];
+    const evalRoot = S.evals[ply];
+    if (evalRoot) {
+      const cp = evalRoot.cp != null ? evalRoot.cp : (evalRoot.mate != null ? (evalRoot.mate > 0 ? 10000 : -10000) : null);
+      if (cp != null) ann.push(`[%eval ${cp}]`);
+    }
+    const best = S.bests && S.bests[ply - 1];
+    if (best && evalRoot && evalRoot.cp != null) {
+      const playedCp = evalRoot.cp;
+      const bestCp = best.score?.cp != null ? best.score.cp : null;
+      if (bestCp != null) {
+        const loss = Math.max(0, bestCp - playedCp);
+        if (loss > 0) ann.push(`[%caml ${Math.round(loss)}]`);
+      }
+    }
+    const cls = S.classif && S.classif[ply];
+    if (cls && cls !== "best" && cls !== "book") ann.push(`; ${cls.charAt(0).toUpperCase() + cls.slice(1)}`);
+    const comment = ann.length ? ` {${ann.join(" ")}}` : "";
+    lines.push(moveNum + san + comment);
+  }
+  const result = S.headers?.Result || "*";
+  lines.push(result);
+  const pgnText = lines.join("\n") + "\n";
+  const blob = new window.Blob([pgnText], { type: "application/x-chess-pgn" });
+  const url = window.URL.createObjectURL(blob);
+  const name = (headers["Event"] || "review").replace(/[^a-z0-9_-]/gi, "_") + "-annotated.pgn";
+  const link = el("a", { href: url, download: name });
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+}
 function parsePanelLayout(data) {
   if (!data || data.schema !== "chess-review-layout-v1" || !data.layout || typeof data.layout !== "object") return null;
   // In production S.layout is always set before any UI exists; the fallback keeps the parser usable
@@ -4421,10 +4479,25 @@ function renderControls() {
     kids.push(el("button", {
       class: "live-undo", type: "button",
       "aria-label": "Undo last move",
-      title: "Undo last move (Ctrl+Z)",
+      title: "Undo last move (" + (S.settings.shortcutUndo || "Ctrl+Z") + ")",
       disabled: !canUndoLiveMove(),
       onclick: undoLiveMove,
     }, icon("undo")));
+  }
+  // Export the finished review as an annotated PGN (evals + centipawn loss + move categories).
+  if (!S.analyzing && !S.practice && !S.analysisMode && S.total > 0 && !S.meta?.explore) {
+    kids.push(el("button", {
+      class: "live-export", type: "button",
+      "aria-label": "Export annotated PGN",
+      title: "Download this review as a PGN with engine evals and move categories",
+      onclick: exportAnnotatedPgn,
+    }, icon("export"), "Export PGN"));
+    kids.push(el("button", {
+      class: "live-print", type: "button",
+      "aria-label": "Print review",
+      title: "Print this review (accuracy, key moves, eval graph)",
+      onclick: () => window.print(),
+    }, icon("print"), "Print"));
   }
   UI.controls.replaceChildren(...kids);
 }
@@ -5944,8 +6017,54 @@ function renderGraph() {
   UI.graphRefs = refs;
   updateGraphReadout(refs);
   if (restoreFocus) chart.focus({ preventScroll: true });
+  // Time-per-move chart beneath the eval graph: one bar per move, height = seconds spent thinking.
+  if (S.settings.showTiming && S.clocks && S.clocks.some(Boolean)) {
+    renderTimingChart();
+  }
 }
 
+/* ---------------- Time-per-move chart ----------------
+   Draws one bar per move whose height is the seconds the player spent thinking on that move.
+   Clock data comes from [%clk] PGN comments parsed by parseClocks() into S.clocks. */
+function renderTimingChart() {
+  const container = UI.graph;
+  const existing = container.querySelector(".timing-chart");
+  if (existing) existing.remove();
+  // Compute seconds-per-move per side from the clock deltas.
+  const moveSeconds = {}; // ply -> seconds
+  const prevClock = {};
+  for (let ply = 1; ply <= S.total; ply++) {
+    const ck = S.clocks[ply];
+    if (!ck) continue;
+    const side = S.positions[ply]?.color;
+    if (!side) continue;
+    const parts = ck.split(":").map(Number);
+    const seconds = parts.length === 3 ? parts[0] * 60 + parts[1] : parts[0] * 60 + parts[1];
+    const prev = prevClock[side];
+    if (prev != null) moveSeconds[ply] = Math.max(0, prev - seconds);
+    prevClock[side] = seconds;
+  }
+  const entries = Object.entries(moveSeconds).map(([ply, secs]) => ({ ply: Number(ply), secs }));
+  if (!entries.length) return;
+  const maxSecs = Math.max(...entries.map((e) => e.secs));
+  const W = 384, H = 60, pad = 2;
+  const slots = Math.max(S.total + 1, 8);
+  const toX = (p) => ((p + 0.5) / slots) * W;
+  const barW = (W / slots) - pad * 2;
+  // Colour by side: White = light, Black = dark, with intensity by share of max.
+  const bars = entries.map((e) => {
+    const side = S.positions[e.ply]?.color;
+    const share = e.secs / maxSecs;
+    const hue = side === "w" ? 210 : 340; // blue for White, rose for Black
+    const light = 35 + share * 50;
+    const x = toX(e.ply);
+    const h = Math.round(share * (H - 12));
+    return `<rect x="${x + pad}" y="${H - 8 - h}" width="${Math.max(2, barW)}" height="${h}" fill="hsla(${hue},70%,${light}%,0.85)" data-ply="${e.ply}" title="${e.ply}. ${e.secs.toFixed(0)}s"/>`;
+  }).join("");
+  const svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;margin-top:4px">${bars}</svg>`;
+  const wrap = el("div", { class: "timing-chart" }, el("span", { class: "timing-label", style: { fontSize: "11px", opacity: 0.7 } }, "Time per move (s)"), el("div", { class: "timing-plot", html: svg }));
+  container.append(wrap);
+}
 /* ---------------- Move list ---------------- */
 function moveCell(ply) {
   if (ply > S.total || ply < 1) return el("span");
@@ -7156,6 +7275,48 @@ function soundSettings() {
 // screen-size preview here, out of the day-to-day settings).
 function developerSettings() {
   return el("div", {},
+    section("Keyboard shortcuts",
+      el("div", { class: "set-row" },
+        setLabel("Launch analysis", "The global shortcut that opens the review page from the extension icon (also shown on the icon tooltip). Change it here; it takes effect on the next browser restart or immediately on Chrome."),
+        el("input", {
+          type: "text", value: S.settings.shortcutLaunch || "Ctrl+Shift+Y", readOnly: true,
+          class: "set-shortcut",
+          title: "Press a key combo to set, or Esc to cancel",
+          onkeydown: (e) => {
+            e.preventDefault();
+            const parts = [];
+            if (e.ctrlKey || e.metaKey) parts.push("Ctrl");
+            if (e.shiftKey) parts.push("Shift");
+            if (e.altKey) parts.push("Alt");
+            const key = String(e.key).toLowerCase();
+            if (key === "escape") { e.target.value = S.settings.shortcutLaunch || "Ctrl+Shift+Y"; return; }
+            if (["control", "alt", "shift", "meta"].includes(key)) return;
+            if (key) { parts.push(key); setSetting("shortcutLaunch", parts.join("+")); e.target.blur(); }
+          },
+          onblur: () => {},
+        }),
+      ),
+      el("div", { class: "set-row" },
+        setLabel("Undo last move", "Undo the last move played on the live board while a game is in progress."),
+        el("input", {
+          type: "text", value: S.settings.shortcutUndo || "Ctrl+Z", readOnly: true,
+          class: "set-shortcut",
+          title: "Press a key combo to set, or Esc to cancel",
+          onkeydown: (e) => {
+            e.preventDefault();
+            const parts = [];
+            if (e.ctrlKey || e.metaKey) parts.push("Ctrl");
+            if (e.shiftKey) parts.push("Shift");
+            if (e.altKey) parts.push("Alt");
+            const key = String(e.key).toLowerCase();
+            if (key === "escape") { e.target.value = S.settings.shortcutUndo || "Ctrl+Z"; return; }
+            if (["control", "alt", "shift", "meta"].includes(key)) return;
+            if (key) { parts.push(key); setSetting("shortcutUndo", parts.join("+")); e.target.blur(); }
+          },
+        }),
+      ),
+      el("div", { class: "set-row hint" }, el("span", { class: "set-note" }, "The launch shortcut is a browser command: changing it updates chrome.commands on the spot. The undo shortcut works only inside the review page while the live board is in play.")),
+    ),
     section("Screen-size preview",
       el("button", { class: "set-reset", onclick: openScreenSizePreview }, "Open screen-size preview"),
       el("div", { class: "set-row hint" }, el("span", { class: "set-note" }, "Opens a new tab that renders the review at desktop, laptop, tablet and phone sizes, with fit/actual views and rotation. The preview carries this game and your layout, and saves nothing.")),
@@ -7326,6 +7487,7 @@ function visualSettings() {
     section("Layout",
       seg("Eval", "evalView", ["both", "bar", "graph"]),
       seg("Curve", "graphStyle", ["area", "line", "color", "minimal"]),
+      toggleRow("Time-per-move chart", "showTiming", setSetting, "Shows how long each side spent on every move, drawn beneath the eval graph. Helps spot blunders made under time pressure."),
       slider("Panels", "panelSizePct", 40, 120, 5, { fmt: (v) => v + "% of the board", onChange: () => applyLayout() }),
       el("button", { class: "set-reset reorg-toggle-btn", onclick: toggleReorganize }, S.reorganize ? "Done reorganizing" : "Reorganize panels"),
       el("div", { class: "set-row hint" }, el("span", { class: "set-note" }, "Reorganize lets you drag and resize the panels, and your arrangement is saved. The layout bar's ✓ selects several panels to move or scale them together, and can export the arrangement. Reset layout goes back to the automatic layout that fits any window.")),
@@ -7873,11 +8035,16 @@ async function setSetting(key, value) {
   applySettings();
   if (key === "pieceStyle") buildBoard();
   if (key === "mlStyle" || key === "badgeStyle") renderMoves();
-  if (key === "evalView" || key === "graphStyle" || key === "graphDesign" || key === "barStyle") { renderEvalBar(); renderGraph(); }
+  if (key === "evalView" || key === "graphStyle" || key === "graphDesign" || key === "barStyle" || key === "showTiming") { renderEvalBar(); renderGraph(); }
   if (key === "bestArrow") renderBestArrow();
   if (key === "showThreat") renderThreatArrow();
   if (key === "engineExplanations" || key === "loaderStyle") renderReview();
   if (key === "loaderStyle") renderStats();
+  // Propagate a launch-shortcut change to the background service worker so it can
+  // re-register the chrome.commands shortcut (manifest value is static; this overrides it).
+  if (key === "shortcutLaunch") {
+    try { browserAPI.runtime.sendMessage({ type: "updateCommandShortcut", command: "analyze-current", shortcut: value }); } catch {}
+  }
   if (UI.settings && !UI.settings.hidden) renderSettings();
 }
 // Engine setting: save, discard the live engine (new build/options), and re-analyze.
@@ -8788,6 +8955,18 @@ function libRecords() {
   let records = S.library.slice();
   if (S.libResult !== "all") records = records.filter(record => record.result === S.libResult);
   if (S.libType !== "all") records = records.filter(record => record.type === S.libType);
+  if (S.libSearch) {
+    const q = S.libSearch.toLowerCase();
+    records = records.filter(record =>
+      (record.opName || "").toLowerCase().includes(q)
+      || (record.myName || "").toLowerCase().includes(q)
+      || (record.opening || "").toLowerCase().includes(q)
+      || (record.eco || "").toLowerCase().includes(q)
+      || (record.url || "").toLowerCase().includes(q));
+  }
+  if (S.libEco) records = records.filter(record => (record.eco || "").toLowerCase() === S.libEco.toLowerCase());
+  if (S.libDateFrom) records = records.filter(record => (record.date || "") >= S.libDateFrom);
+  if (S.libDateTo) records = records.filter(record => (record.date || "") <= S.libDateTo);
   if (S.libSort === "unsolved") records = records.filter(record => !record.solved);
   else if (S.libSort === "favorite") records = records.filter(record => record.fav);
   else if (S.libSort === "brilliant") records = records.filter(record => record.hasBrilliant);
@@ -8945,6 +9124,7 @@ function renderLibrary() {
   const pages = Math.max(1, Math.ceil(filteredCount / pageSize)), pageStart = S.libPage * pageSize;
   const types = [...new Set(["Bullet", "Blitz", "Rapid", "Classical", "Correspondence", "Daily", ...visible.map(record => record.type)].filter(Boolean))].sort();
   const libSig = JSON.stringify([S.libSort, S.libResult, S.libType, types, S.libraryCount, filteredCount, S.libPage,
+    S.libSearch, S.libEco, S.libDateFrom, S.libDateTo,
     visible.map((r) => [r.id, r.savedAt, r.fav, r.solved, r.hasBrilliant, r.myAcc, r.opAcc, r.result, r.myName, r.opName]), S.libraryNotice]);
   if (UI.libSig === libSig && UI.libList.firstChild) return;
   UI.libSig = libSig;
@@ -8957,6 +9137,22 @@ function renderLibrary() {
     libDropdown("Sort", S.libSort, [["history", "Most recent"], ["accuracy", "Highest accuracy"], ["rating", "Highest rating"], ["unsolved", "Unsolved"], ["favorite", "Favorites"], ["brilliant", "Brilliants"]], setSort),
     libDropdown("Result", S.libResult, [["all", "All results"], ["win", "Wins"], ["loss", "Losses"], ["draw", "Draws"]], setRes),
     libDropdown("Type", S.libType, [["all", "All types"], ...types.map((t) => [t, t])], setType),
+    el("div", { class: "lib-dd" },
+      el("span", { class: "lib-dd-lbl" }, "Search"),
+      el("input", { type: "text", placeholder: "opponent, opening, ECO…", value: S.libSearch || "",
+        oninput: (e) => { S.libSearch = e.target.value; resetPage(); } })),
+    el("div", { class: "lib-dd" },
+      el("span", { class: "lib-dd-lbl" }, "ECO"),
+      el("input", { type: "text", placeholder: "e.g. C42", value: S.libEco || "",
+        oninput: (e) => { S.libEco = e.target.value; resetPage(); } })),
+    el("div", { class: "lib-dd" },
+      el("span", { class: "lib-dd-lbl" }, "From"),
+      el("input", { type: "date", value: S.libDateFrom || "",
+        onchange: (e) => { S.libDateFrom = e.target.value; resetPage(); } })),
+    el("div", { class: "lib-dd" },
+      el("span", { class: "lib-dd-lbl" }, "To"),
+      el("input", { type: "date", value: S.libDateTo || "",
+        onchange: (e) => { S.libDateTo = e.target.value; resetPage(); } })),
   );
 
   const children = [];
@@ -9178,11 +9374,35 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "Home") { if (S.analysisMode) gotoVar(0); else gotoMainline(0); }
   else if (e.key === "End") { if (S.analysisMode) gotoVar(S.variation.positions.length - 1); else gotoMainline(S.total); }
   else if (e.key === "Escape") { if (S.analysisMode) exitAnalysis(); }
-  else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && String(e.key).toLowerCase() === "z") {
+  else if (e.key === "f" && !e.ctrlKey && !e.metaKey) toggleFlip(); // Ctrl+F must not flip the board
+  else if (shortcutMatches(e, S.settings.shortcutUndo)) {
     if (canUndoLiveMove()) { e.preventDefault(); undoLiveMove(); }
   }
-  else if (e.key === "f" && !e.ctrlKey && !e.metaKey) toggleFlip(); // Ctrl+F must not flip the board
 });
+
+/* ---------------- Keyboard shortcut matching ----------------
+   A stored shortcut like "Ctrl+Z" or "Ctrl+Shift+Y" is parsed into modifiers + key,
+   then compared against a keyboard event. Lets users remap launch/undo without
+   editing code. */
+function shortcutMatches(e, shortcut) {
+  if (!shortcut || typeof shortcut !== "string") return false;
+  const parts = shortcut.split("+").map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return false;
+  const key = parts[parts.length - 1].toLowerCase();
+  const mods = parts.slice(0, -1);
+  const wantCtrl = mods.includes("Ctrl") || mods.includes("Control");
+  const wantShift = mods.includes("Shift");
+  const wantAlt = mods.includes("Alt");
+  const wantMeta = mods.includes("Meta") || mods.includes("Cmd");
+  // The event's key must match (single character, case-insensitive).
+  if (String(e.key).toLowerCase() !== key) return false;
+  // Modifiers must match exactly (extra modifiers on the event don't matter for the
+  // ones we check, but missing ones do).
+  return (!wantCtrl || (e.ctrlKey || e.metaKey)) &&
+    (!wantShift || e.shiftKey) &&
+    (!wantAlt || e.altKey) &&
+    (!wantMeta || e.metaKey);
+}
 
 /* ---------------- Analysis batch + re-analysis ----------------
    The game is analyzed by a POOL of independent Stockfish workers pulling positions from a

@@ -2249,3 +2249,45 @@ button.set-reset.inline { margin-top: 0; align-self: flex-start; padding: 3px 10
   .section-rail-mount { display: none; }
   .playstyle-panel { position: static; width: auto; height: auto; border: 0; box-shadow: none; margin-top: 12px; }
 }
+
+/* ============================================================
+   Print styles — a clean, one-page review summary
+   ============================================================ */
+@media print {
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { background: #fff !important; color: #000 !important; }
+  body { font: 13px/1.45 var(--font-ui); margin: 0; padding: 10px; }
+
+  /* Hide everything that isn't part of the review itself */
+  #settings, #sidebar, #library, #sidebar-ctrl, #lib-controls, #lib-list,
+  .reorg-toolbar, .reorg-handle, .set-section, .section-rail, .settings-icon,
+  .live-undo, .live-export, .live-print, .exit-analysis, .play,
+  .evalgraph, .timing-chart, .engine-panel, #engine, #moves .mod-inner > div:last-child,
+  .mod-minimize, .mod-close, .mod-drag, .reorg-badge { display: none !important; }
+
+  /* Keep the board, accuracy panel, and the move list */
+  #board, #accuracy, #moves, #evalbar, #graph, #controls, #players,
+  .panel, .mod { display: block !important; visibility: visible !important; }
+
+  .panel { border: 1px solid #999; border-radius: 6px; padding: 8px; margin: 8px 0; page-break-inside: avoid; background: #fff !important; }
+  .mod { border: 1px solid #999; border-radius: 6px; padding: 8px; margin: 8px 0; page-break-inside: avoid; background: #fff !important; }
+
+  /* Move list: compact but complete */
+  .ml-move { font-size: 11px; padding: 2px 4px; border-radius: 3px; margin: 1px; display: inline-block; }
+  .ml-move.current { background: #eef; }
+
+  /* Accuracy panel on print */
+  .accuracy-panel .mod-inner, #accuracy .mod-inner { font-size: 12px; }
+  .acc-band-card, .acc-scorecard { border: 1px solid #ccc; background: #fafafa !important; }
+
+  /* Board prints at a reasonable size */
+  .board { border: 2px solid #333; }
+  .square { background: #fff !important; }
+
+  /* Headings */
+  h1, h2, h3, .panel-head { page-break-after: avoid; color: #000; }
+
+  /* Force black text on white for all panels */
+  .panel *, .mod * { color: #000 !important; border-color: #999 !important; }
+  .qb, .quality-badge { border: 1px solid #000 !important; }
+}
