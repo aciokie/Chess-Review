@@ -26,7 +26,7 @@ import { isComparableBuild, scoreText } from '../../lib/engine-comparison.js';
 import { createLibraryImport } from '../../lib/library-import.js';
 import { trimLibrary } from '../../lib/library-capacity.js';
 import { explainMove, explanationPv } from '../../lib/move-explanation.js';
-import { gameStatistics } from '../../lib/game-statistics.js';
+import { gameStatistics, gamePhases } from '../../lib/game-statistics.js';
 import { createLibraryStore } from '../../lib/library-store.js';
 
 // Execute the real application in a DOM, stubbing only browser/engine boundaries.
@@ -68,7 +68,7 @@ export function app(t, { url = 'https://extension.test/analysis.html#explore', h
     createSectionRail,
     computePlaystyleStats,
     PANEL_DESIGNS, panelDesign, normalizePanelDesigns, UI_SETUPS, BUTTON_PREVIEW_VERSION,
-    isComparableBuild, scoreText, createLibraryImport, trimLibrary, explainMove, explanationPv, gameStatistics,
+    isComparableBuild, scoreText, createLibraryImport, trimLibrary, explainMove, explanationPv, gameStatistics, gamePhases,
      createLibraryStore: options => createLibraryStore({...options, localOnly: true}),
     Engine: class { constructor() { throw Error('Unexpected real engine'); } },
     fetch: async () => { throw Error('Unexpected network access'); },

@@ -18,7 +18,7 @@ import {
   createBackup, parseBackup, mergeLibraries, replaceLibrary, backupSummary,
   restorableSettingsKeys, BACKUP_KEYS,
 } from "./lib/library-backup.js";
-import { computePlaystyleStats, computeBlunderProfile, playstylePercent, playstyleAcc, playstyleElo } from "./lib/playstyle.js";
+import { computePlaystyleStats, computeBlunderProfile, playstylePercent, playstyleAcc, playstyleElo, topCountLabel } from "./lib/playstyle.js";
 
 const libraryStore = createLibraryStore({storage: browserAPI.storage.local});
 
@@ -814,11 +814,10 @@ function renderPlaystyle(records) {
         el("strong", {}, blunders.topMotif.type),
         el("span", {}, blunders.topMotif.count + " missed")) : null,
       el("div", { class: "playstyle-blunder-stat" },
-        el("strong", {}, blunders.byPhase.middlegame + blunders.byPhase.opening + blunders.byPhase.endgame > 0
-          ? "Middlegame" : "—"),
+        el("strong", {}, topCountLabel(blunders.byPhase, { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" })),
         el("span", {}, blunders.byPhase.middlegame + " middlegame · " + blunders.byPhase.opening + " opening · " + blunders.byPhase.endgame + " endgame")),
       el("div", { class: "playstyle-blunder-stat" },
-        el("strong", {}, blunders.bySituation.behind > blunders.bySituation.ahead ? "Behind" : blunders.bySituation.ahead > 0 ? "Ahead" : "—"),
+        el("strong", {}, topCountLabel(blunders.bySituation, { behind: "Behind", ahead: "Ahead", equal: "Equal" })),
         el("span", {}, blunders.bySituation.ahead + " ahead · " + blunders.bySituation.behind + " behind · " + blunders.bySituation.equal + " equal")),
     )) : null;
   return el("div", { class: "panel playstyle-panel" },
