@@ -9175,11 +9175,11 @@ function renderPlaystyle() {
       el("div", { class: "playstyle-extreme" },
         el("strong", {}, "Best accuracy"),
         el("span", { class: "playstyle-extreme-value" }, playstyleAcc(s.bestAcc.acc)),
-        el("span", { class: "playstyle-extreme-sub" }, `vs ${s.bestAcc.game.opName}`)),
+        el("span", { class: "playstyle-extreme-sub" }, s.bestAcc.game ? `vs ${s.bestAcc.game.opName}` : "—")),
       el("div", { class: "playstyle-extreme" },
         el("strong", {}, "Highest rating"),
         el("span", { class: "playstyle-extreme-value" }, playstyleElo(s.bestElo.elo)),
-        el("span", { class: "playstyle-extreme-sub" }, `vs ${s.bestElo.game.opName}`)),
+        el("span", { class: "playstyle-extreme-sub" }, s.bestElo.game ? `vs ${s.bestElo.game.opName}` : "—")),
     ),
   );
 }
