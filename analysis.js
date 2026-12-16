@@ -961,7 +961,6 @@ const S = {
   // Library (left hover-sidebar): the saved games + the active sort/filter selection.
   library: [], libraryCount: 0, libraryFilteredCount: 0, libraryRoom: LIBRARY_LIMIT, libraryNonOwnerCount: 0,
   libSort: "history", libResult: "all", libType: "all", libPage: 0,
-  libSearch: "", libEco: "", libDateFrom: "", libDateTo: "",
   libraryNotice: "", ownerStatus: "unknown", ownerSource: "unknown",
   // Section rail: Review / Learn / Playstyle. "review" shows the normal analysis panels;
   // "playstyle" shows aggregated library stats; "learn" is a placeholder.
@@ -8955,18 +8954,6 @@ function libRecords() {
   let records = S.library.slice();
   if (S.libResult !== "all") records = records.filter(record => record.result === S.libResult);
   if (S.libType !== "all") records = records.filter(record => record.type === S.libType);
-  if (S.libSearch) {
-    const q = S.libSearch.toLowerCase();
-    records = records.filter(record =>
-      (record.opName || "").toLowerCase().includes(q)
-      || (record.myName || "").toLowerCase().includes(q)
-      || (record.opening || "").toLowerCase().includes(q)
-      || (record.eco || "").toLowerCase().includes(q)
-      || (record.url || "").toLowerCase().includes(q));
-  }
-  if (S.libEco) records = records.filter(record => (record.eco || "").toLowerCase() === S.libEco.toLowerCase());
-  if (S.libDateFrom) records = records.filter(record => (record.date || "") >= S.libDateFrom);
-  if (S.libDateTo) records = records.filter(record => (record.date || "") <= S.libDateTo);
   if (S.libSort === "unsolved") records = records.filter(record => !record.solved);
   else if (S.libSort === "favorite") records = records.filter(record => record.fav);
   else if (S.libSort === "brilliant") records = records.filter(record => record.hasBrilliant);
@@ -9124,7 +9111,6 @@ function renderLibrary() {
   const pages = Math.max(1, Math.ceil(filteredCount / pageSize)), pageStart = S.libPage * pageSize;
   const types = [...new Set(["Bullet", "Blitz", "Rapid", "Classical", "Correspondence", "Daily", ...visible.map(record => record.type)].filter(Boolean))].sort();
   const libSig = JSON.stringify([S.libSort, S.libResult, S.libType, types, S.libraryCount, filteredCount, S.libPage,
-    S.libSearch, S.libEco, S.libDateFrom, S.libDateTo,
     visible.map((r) => [r.id, r.savedAt, r.fav, r.solved, r.hasBrilliant, r.myAcc, r.opAcc, r.result, r.myName, r.opName]), S.libraryNotice]);
   if (UI.libSig === libSig && UI.libList.firstChild) return;
   UI.libSig = libSig;
@@ -9137,22 +9123,6 @@ function renderLibrary() {
     libDropdown("Sort", S.libSort, [["history", "Most recent"], ["accuracy", "Highest accuracy"], ["rating", "Highest rating"], ["unsolved", "Unsolved"], ["favorite", "Favorites"], ["brilliant", "Brilliants"]], setSort),
     libDropdown("Result", S.libResult, [["all", "All results"], ["win", "Wins"], ["loss", "Losses"], ["draw", "Draws"]], setRes),
     libDropdown("Type", S.libType, [["all", "All types"], ...types.map((t) => [t, t])], setType),
-    el("div", { class: "lib-dd" },
-      el("span", { class: "lib-dd-lbl" }, "Search"),
-      el("input", { type: "text", placeholder: "opponent, opening, ECO…", value: S.libSearch || "",
-        oninput: (e) => { S.libSearch = e.target.value; resetPage(); } })),
-    el("div", { class: "lib-dd" },
-      el("span", { class: "lib-dd-lbl" }, "ECO"),
-      el("input", { type: "text", placeholder: "e.g. C42", value: S.libEco || "",
-        oninput: (e) => { S.libEco = e.target.value; resetPage(); } })),
-    el("div", { class: "lib-dd" },
-      el("span", { class: "lib-dd-lbl" }, "From"),
-      el("input", { type: "date", value: S.libDateFrom || "",
-        onchange: (e) => { S.libDateFrom = e.target.value; resetPage(); } })),
-    el("div", { class: "lib-dd" },
-      el("span", { class: "lib-dd-lbl" }, "To"),
-      el("input", { type: "date", value: S.libDateTo || "",
-        onchange: (e) => { S.libDateTo = e.target.value; resetPage(); } })),
   );
 
   const children = [];

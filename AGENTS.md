@@ -145,13 +145,14 @@ CI gate (`.github/workflows/verify.yml`, ubuntu-24.04 + Node 22; `package.json` 
 
 ## Suggested upgrades (low-risk, non-scoring)
 
-These do not touch the depth-22 scoring protocol or engine pool. All five are now **implemented**:
+These do not touch the depth-22 scoring protocol or engine pool. Four are now **implemented**:
 
 - **Keyboard shortcut customization** — `shortcutLaunch` and `shortcutUndo` added to `DEFAULT_SETTINGS` in `analysis.js`. Launch shortcut applied by `background.js` via `chrome.commands.update()` on startup and on settings change. Undo shortcut read from `S.settings.shortcutUndo` in the global keydown handler via `shortcutMatches()`. UI in `developerSettings()` (Developer tools category).
 - **Export annotated PGN** — `exportAnnotatedPgn()` in `analysis.js` writes the current review as PGN with `[%eval]`, `[%caml]`, and move-category comments. Button added to the controls bar next to the undo button for completed reviews.
-- **Search/filter library** — `S.libSearch`, `S.libEco`, `S.libDateFrom`, `S.libDateTo` filter state added to `S`. Applied in `libRecords()`. UI controls (text input, ECO input, date from/to) added to `renderLibrary()`.
 - **Move timing / time pressure chart** — `showTiming` setting added to `DEFAULT_SETTINGS`. `renderTimingChart()` in `analysis.js` draws seconds-per-move bars beneath the eval graph from `S.clocks` data. Toggle in Visual → Layout settings.
 - **Print / PDF export** — `@media print` stylesheet added to `styles.css` that hides UI chrome and formats the board, accuracy, move list, and graph for printing. "Print" button added to the controls bar (calls `window.print()`).
+
+Still open as suggestions: **search/filter library** — library sidebar is paged at 100 cards with no search by opponent, ECO, result, or date. Add filtering in `lib/library-store.js` / `progress.html`.
 
 ## CI (GitHub Actions)
 - `.github/workflows/verify.yml` (ubuntu-24.04, Node 22) runs the gate above on every push to `main` and every PR. Changing `data/calibration.json` without regenerating the public models fails the offline replay
