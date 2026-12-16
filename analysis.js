@@ -601,7 +601,6 @@ const ICONS = {
   sound: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m11 4-5 4H3v8h3l5 4V4Zm4 4a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>`,
   code: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>`,
   export: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
-  print: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 21H4a2 2 0 0 1-2-2v5a2 2 0 0 1 2 2h16a2 2 0 0 1 2-2v-5a2 2 0 0 1-2-2h-2"/><rect x="13" y="13" width="4" height="4" rx="1"/></svg>`,
 };
 
 /* ---------------- DOM helper ---------------- */
@@ -4491,12 +4490,6 @@ function renderControls() {
       title: "Download this review as a PGN with engine evals and move categories",
       onclick: exportAnnotatedPgn,
     }, icon("export"), "Export PGN"));
-    kids.push(el("button", {
-      class: "live-print", type: "button",
-      "aria-label": "Print review",
-      title: "Print this review (accuracy, key moves, eval graph)",
-      onclick: () => window.print(),
-    }, icon("print"), "Print"));
   }
   UI.controls.replaceChildren(...kids);
 }
