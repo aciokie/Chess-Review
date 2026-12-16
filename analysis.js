@@ -5555,7 +5555,7 @@ function accuracyDial(value, busy, { banded = false } = {}) {
     if (className === "acc-dial-fill" && length === 0) circle.setAttribute("stroke-opacity", "0");
     svg.append(circle);
   }
-  const text = value == null ? "—" : value >= 100 ? "100" : value.toFixed(1);
+  const text = !Number.isFinite(value) ? "—" : value >= 100 ? "100" : value.toFixed(1);
   return el("div", { class: "acc-dial",
     "data-phase-category": band || null,
     style: band ? { "--score-color": QUALITY[band].color } : null }, svg,
@@ -5591,7 +5591,6 @@ function renderBandOverview(sides, stats, analyzing, phaseLine) {
         el("div", { class: "acc-band-info" },
           el("strong", { class: "acc-elo-label", onmouseenter: (e) => showInfoTip(e.currentTarget, "Accuracy", ACCURACY_INFO), onmouseleave: hideQTip },
             S.players[side].name),
-          el("strong", { class: "acc-band-score acc-val", onmouseenter: (e) => showInfoTip(e.currentTarget, "Accuracy", ACCURACY_INFO), onmouseleave: hideQTip }, score),
           el("span", { class: "acc-estimate", onmouseenter: (e) => showInfoTip(e.currentTarget, "Estimated Elo", eloInfoText()), onmouseleave: hideQTip },
             analyzing ? "≈ … Elo" : "≈ " + (estimate ?? "—") + " Elo")));
     }));

@@ -19,7 +19,8 @@ test('banded overview adds overall scores and uses the same five performance ban
   const cards = () => [...doc.querySelectorAll('.acc-scorecard')];
   const categories = () => cards().map(card => card.dataset.phaseCategory);
   assert.deepEqual(categories(), ['excellent', 'good']);
-  assert.deepEqual(cards().map(card => card.querySelector('.acc-band-score').textContent), ['95.0', '84.0']);
+  assert.match(cards()[0].getAttribute('aria-label'), /95\.0/);
+  assert.match(cards()[1].getAttribute('aria-label'), /84\.0/);
   assert.deepEqual(cards().map(card => card.style.getPropertyValue('--score-color')),
     ['var(--q-excellent)', 'var(--q-good)']);
   assert.match(cards()[0].getAttribute('aria-label'), /excellent/i);
@@ -32,7 +33,7 @@ test('banded overview adds overall scores and uses the same five performance ban
   S.acc = {w: null, b: 80}; a.call('renderStats');
   assert.equal(cards()[0].hasAttribute('data-phase-category'), false, 'a missing score has no performance band');
   S.acc = {w: NaN, b: 80}; a.call('renderStats');
-  assert.equal(cards()[0].querySelector('.acc-band-score').textContent, '—', 'non-finite scores render as missing');
+  assert.equal(cards()[0].querySelector('.acc-dial .acc-val').textContent, '—', 'non-finite scores render as missing');
   S.analyzing = true; a.call('renderStats');
   assert.ok(cards().every(card => !card.hasAttribute('data-phase-category')), 'pending results keep neutral player colors');
   S.analyzing = false;
