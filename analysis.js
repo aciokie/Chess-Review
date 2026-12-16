@@ -5596,6 +5596,13 @@ function renderBandOverview(sides, stats, analyzing, phaseLine) {
     }));
   // Per-phase breakdown below the dials (Opening / Middlegame / Endgame).
   const phaseRows = el("div", { class: "acc-phases", "aria-label": "Accuracy by game phase" },
+    // Column header row so each number is clearly labelled (White acc, Black acc, White ≈Elo, Black ≈Elo).
+    el("div", { class: "acc-phase-row acc-phase-header" },
+      el("span", { class: "acc-phase-label" }, "Phase"),
+      el("span", { class: "acc-phase-value" }, "White"),
+      el("span", { class: "acc-phase-value right" }, "Black"),
+      el("span", { class: "acc-phase-elo" }, "White ≈Elo"),
+      el("span", { class: "acc-phase-elo right" }, "Black ≈Elo")),
     ...PHASES.map((p, i) => {
       const values = sides.map(side => S.phaseAcc?.[side]?.[p]);
       const scores = values.map(value => analyzing ? "···" : (value == null ? "—" : value.toFixed(1)));
