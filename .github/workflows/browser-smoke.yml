@@ -1,0 +1,56 @@
+name: Browser smoke
+
+# Drives the PACKAGED extensions (npm run build output) in real headless Chrome/Firefox:
+# legacy migration, IndexedDB library store, two full engine reviews, large-library startup
+# and the Progress page. The smoke script skips a browser half whose binary is missing
+# (loud warning + skip entry in browser-smoke-results.json) and fails only if NOTHING ran.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: browser-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Point CHROME_PATH at the runner's Chrome
+        run: |
+          for c in google-chrome google-chrome-stable chromium chromium-browser; do
+            if command -v "$c" >/dev/null 2>&1; then
+              echo "CHROME_PATH=$(command -v "$c")" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+      - name: Provide Firefox (best effort; the smoke skips it when unavailable)
+        run: |
+          if command -v firefox >/dev/null 2>&1; then
+            echo "FIREFOX_PATH=$(command -v firefox)" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -p "$HOME/firefox"
+          ok=no
+          if curl -sSL --retry 3 -o "$HOME/firefox.tarball" "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US" \
+            && { tar -xf "$HOME/firefox.tarball" -C "$HOME/firefox" --strip-components=1 2>/dev/null || tar -xJf "$HOME/firefox.tarball" -C "$HOME/firefox" --strip-components=1 2>/dev/null || tar -xjf "$HOME/firefox.tarball" -C "$HOME/firefox" --strip-components=1; }; then
+            if "$HOME/firefox/firefox" --version >/dev/null 2>&1; then
+              echo "FIREFOX_PATH=$HOME/firefox/firefox" >> "$GITHUB_ENV"
+              ok=yes
+            fi
+          fi
+          if [ "$ok" != yes ]; then
+            echo "::warning::No usable Firefox on this runner; the Firefox smoke half will be skipped."
+          fi
+      - run: npm run test:browsers

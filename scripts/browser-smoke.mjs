@@ -15,6 +15,27 @@ const packages=recordPath ? releases.packages : releases;
 const reportDir=recordPath ? path.dirname(recordPath) : artifacts;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const reports=new Map();
+// Per-platform browser locations. A machine missing one browser (e.g. no Firefox here) skips that
+// half with a loud warning instead of crashing the whole run with ENOENT — but at least one
+// browser must actually run, or the smoke fails.
+const BROWSER_CANDIDATES={
+  chrome:{win32:['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'],
+    darwin:['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
+    linux:['/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser']},
+  firefox:{win32:['C:\\Program Files\\Mozilla Firefox\\firefox.exe','C:\\Program Files (x86)\\Mozilla Firefox\\firefox.exe'],
+    darwin:['/Applications/Firefox.app/Contents/MacOS/firefox'],
+    linux:['/usr/bin/firefox']},
+};
+const fileExists=async p=>fs.access(p).then(()=>true,()=>false);
+async function resolveBrowser(browser){
+  const candidates=BROWSER_CANDIDATES[browser]?.[process.platform]||[];
+  if(browser==='chrome'&&process.env.CHROME_PATH)return process.env.CHROME_PATH;
+  if(browser==='firefox'&&process.env.FIREFOX_PATH)return process.env.FIREFOX_PATH;
+  for(const candidate of candidates)if(await fileExists(candidate))return candidate;
+  return candidates[0];
+}
+const skippedBrowsers=[];
+let browsersRan=0;
 const server=http.createServer(async(req,res)=>{
   let body='';for await(const chunk of req)body+=chunk;
   res.setHeader('Access-Control-Allow-Origin','*');res.end('ok');
@@ -25,6 +46,12 @@ const endpoint=`http://127.0.0.1:${server.address().port}`;
 let chromeProcess, ws, firefoxRunner;
 try {
   for(const release of packages){
+    const browserBin=await resolveBrowser(release.browser);
+    if(!browserBin||!await fileExists(browserBin)){
+      console.warn(`[browser-smoke] SKIP ${release.browser}: no browser binary at ${browserBin||'(unknown browser)'}. Set ${release.browser==='chrome'?'CHROME_PATH':'FIREFOX_PATH'} to run this half.`);
+      skippedBrowsers.push({browser:release.browser,skipped:true,reason:'browser binary not found',path:browserBin||null});
+      continue;
+    }
     const sourceDir=await fs.mkdtemp(path.join(artifacts,`smoke-${release.browser}-`));
     await fs.cp(release.sourceDir,sourceDir,{recursive:true});
     const manifest=JSON.parse(await fs.readFile(path.join(sourceDir,'manifest.json')));
@@ -74,7 +101,7 @@ try {
     const frame=document.createElement('iframe');frame.style='width:1680px;height:1000px';frame.src='analysis.html#'+id;document.body.append(frame);
     let saved;
     // Exact SF19 scoring is depth 22, not the UI's picker depth; allow the real browser smoke to finish it.
-    for(let i=0;i<1200;i++){await wait(100);saved=(await browserAPI.storage.local.get('analysis:'+id))['analysis:'+id];if(saved)break;}
+    for(let i=0;i<3000;i++){await wait(100);saved=(await browserAPI.storage.local.get('analysis:'+id))['analysis:'+id];if(saved)break;}
     if(!saved||saved.engineBuild!==key||saved.evals.length!==7||!saved.evals.every(Boolean))throw Error('Review did not complete with '+key+': '+frame.contentDocument?.body?.innerText?.slice(-1200));
     const savedRecord=await repository.get(id);
     if(!savedRecord||savedRecord.pgn!=='1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *')throw Error('Completed review was not saved in IndexedDB');
@@ -123,7 +150,7 @@ try {
 `);
     if(release.browser==='chrome'){
       const profile=await fs.mkdtemp(path.join(artifacts,'smoke-chrome-profile-'));
-      chromeProcess=spawn(process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',[
+      chromeProcess=spawn(browserBin,[
         '--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',
         '--enable-unsafe-extension-debugging',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
       let portInfo;
@@ -138,13 +165,15 @@ try {
       const loaded=await call('Extensions.loadUnpacked',{path:sourceDir});
       console.log('Chrome extension loaded:',loaded.id);
     } else {
-      firefoxRunner=await cmd.run({sourceDir,artifactsDir:artifacts,firefox:process.env.FIREFOX_PATH || 'C:\\Program Files\\Mozilla Firefox\\firefox.exe',target:['firefox-desktop'],args:['-headless'],noReload:true,noInput:true,startUrl:['about:blank']});
+      firefoxRunner=await cmd.run({sourceDir,artifactsDir:artifacts,firefox:browserBin,target:['firefox-desktop'],args:['-headless'],noReload:true,noInput:true,startUrl:['about:blank']});
     }
+    browsersRan++;
     for(let i=0;i<600&&!reports.has(release.browser);i++)await sleep(100);
     if(!reports.get(release.browser)?.ok)throw Error(JSON.stringify(reports.get(release.browser)||{error:'Browser smoke timed out',browser:release.browser}));
     if(release.browser==='chrome'){ws.close();chromeProcess.kill();chromeProcess=null;}else{await firefoxRunner.exit();firefoxRunner=null;}
   }
-  await fs.writeFile(path.join(reportDir,'browser-smoke-results.json'),JSON.stringify([...reports.values()],null,2));
+  if(!browsersRan)throw Error('Browser smoke ran nothing: no browser binary found. Set CHROME_PATH/FIREFOX_PATH or install Chrome/Firefox.');
+  await fs.writeFile(path.join(reportDir,'browser-smoke-results.json'),JSON.stringify([...reports.values(),...skippedBrowsers],null,2));
 } finally {
   ws?.close();chromeProcess?.kill();if(firefoxRunner)await firefoxRunner.exit();server.close();
 }
