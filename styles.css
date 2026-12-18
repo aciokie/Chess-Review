@@ -2192,7 +2192,6 @@ button.set-reset.inline { margin-top: 0; align-self: flex-start; padding: 3px 10
   background: color-mix(in oklab, var(--panel) 85%, transparent);
   box-shadow: var(--soft-shadow); border: 1px solid color-mix(in oklab, var(--ink) 6%, transparent);
   pointer-events: auto; }
-.section-rail.is-compact { flex-direction: row; padding: 4px 8px; height: auto; width: auto; }
 .section-rail-spark { position: absolute; left: 0; top: 0; width: 4px; height: 30px;
   background: var(--accent); border-radius: 2px; opacity: 0; pointer-events: none; }
 .section-rail-thread { flex: none; width: 1px; height: 10px; background: color-mix(in oklab, var(--ink) 20%, transparent); }

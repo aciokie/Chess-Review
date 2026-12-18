@@ -70,6 +70,17 @@ test('a language change from another context re-renders this popup', async t => 
   assert.equal(p.$('analyzeCurrent').textContent, 'Analizar esta partida');
 });
 
+test('the partial-load status pluralizes a single game (regression: it said "1 games loaded")', async t => {
+  const p = await popup(t, {
+    storage: { [LANGUAGE_STORAGE_KEY]: 'en' },
+    pager: { games: [game({ source: 'lichess', result: '1-0', white: 'ana', black: 'bob' })], done: false },
+  });
+  await p.flush(() => p.$('analyzeCurrent').textContent === 'Analyze this game');
+  await p.pickUser('ana');
+  await p.flush(() => p.$('recentStatus').textContent.includes('game') && p.$('recentStatus').textContent.includes('loaded'));
+  assert.equal(p.$('recentStatus').textContent, '1 game loaded. Click one to review it.');
+});
+
 test('fetched game rows translate through catalog templates (pluralization is source-driven)', async t => {
   const p = await popup(t, {
     storage: { [LANGUAGE_STORAGE_KEY]: 'fr' },

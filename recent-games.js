@@ -75,11 +75,15 @@ export function chessComOpening(pgn) {
   return { eco: pgnHeader(pgn, "ECO"), name };
 }
 
-/** The extra lines the popup shows under a game: { meta: "blitz 3+0 | 34 moves", opening: "B12 Caro-Kann …" }. */
+/** The extra lines the popup shows under a game: { meta: "Blitz 3+0 | 34 moves", opening: "B12 Caro-Kann …" }. */
 export function describeDetails(entry) {
   const tc = entry.timeControl ? ` ${entry.timeControl}` : "";
   const moves = entry.moves ? `${entry.moves} ${entry.moves === 1 ? "move" : "moves"}` : "";
-  const klass = entry.timeClass && entry.timeClass !== "unknown" ? `${entry.timeClass}${tc}` : tc.trim();
+  // The chess.com API hands us a title-cased time_class ("Blitz") while Lichess entries carry
+  // lowercase ("blitz"); the popup shows one title-cased form either way, so both sites render
+  // alike and the catalog's title-cased rows (Blitz/Rapid/…) match both.
+  const titleCase = word => word ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+  const klass = entry.timeClass && entry.timeClass !== "unknown" ? `${titleCase(entry.timeClass)}${tc}` : tc.trim();
   const opening = entry.opening ? [entry.eco, entry.opening].filter(Boolean).join(" ") : "";
   return { meta: [klass, moves].filter(Boolean).join(" | "), opening };
 }

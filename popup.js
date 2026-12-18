@@ -387,7 +387,7 @@ function recentCountStatus() {
   const n = recentGames.length;
   recentStatus(recentPager && recentPager.done
     ? `All ${n} game${n === 1 ? "" : "s"} loaded. Click one to review it.`
-    : `${n} games loaded. Click one to review it.`);
+    : `${n} game${n === 1 ? "" : "s"} loaded. Click one to review it.`);
 }
 
 async function fetchRecentGames() {

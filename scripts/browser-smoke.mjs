@@ -44,6 +44,9 @@ const server=http.createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const endpoint=`http://127.0.0.1:${server.address().port}`;
 let chromeProcess, ws, firefoxRunner;
+// Every staging copy and profile is removed in the finally block: they used to leak ~100 MB per
+// package per run (29 leaked chrome copies once reached 494 MB in web-ext-artifacts).
+const stagingDirs=[];
 try {
   for(const release of packages){
     const browserBin=await resolveBrowser(release.browser);
@@ -53,6 +56,7 @@ try {
       continue;
     }
     const sourceDir=await fs.mkdtemp(path.join(artifacts,`smoke-${release.browser}-`));
+    stagingDirs.push(sourceDir);
     await fs.cp(release.sourceDir,sourceDir,{recursive:true});
     const manifest=JSON.parse(await fs.readFile(path.join(sourceDir,'manifest.json')));
     manifest.host_permissions.push('http://127.0.0.1/*');
@@ -150,6 +154,7 @@ try {
 `);
     if(release.browser==='chrome'){
       const profile=await fs.mkdtemp(path.join(artifacts,'smoke-chrome-profile-'));
+      stagingDirs.push(profile);
       chromeProcess=spawn(browserBin,[
         '--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',
         '--enable-unsafe-extension-debugging',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
@@ -176,4 +181,7 @@ try {
   await fs.writeFile(path.join(reportDir,'browser-smoke-results.json'),JSON.stringify([...reports.values(),...skippedBrowsers],null,2));
 } finally {
   ws?.close();chromeProcess?.kill();if(firefoxRunner)await firefoxRunner.exit();server.close();
+  // Give a killed browser a moment to release its profile lock, then remove every staging copy.
+  await sleep(500);
+  for(const dir of stagingDirs)await fs.rm(dir,{recursive:true,force:true}).catch(()=>{});
 }

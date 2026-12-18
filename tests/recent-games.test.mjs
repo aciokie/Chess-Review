@@ -282,10 +282,12 @@ test('entries from both sites carry moves, time control and opening', () => {
 });
 
 test('describeDetails builds the two extra lines under a game', () => {
+  // The time class is title-cased for display: Lichess entries carry lowercase ("blitz"), the
+  // chess.com API title case ("Blitz") — the popup must render both alike (and translatable).
   assert.deepEqual(describeDetails({ timeClass: 'blitz', timeControl: '3+2', moves: 34, eco: 'B12', opening: 'Caro Kann Defense' }),
-    { meta: 'blitz 3+2 | 34 moves', opening: 'B12 Caro Kann Defense' });
+    { meta: 'Blitz 3+2 | 34 moves', opening: 'B12 Caro Kann Defense' });
   assert.deepEqual(describeDetails({ timeClass: 'unknown', timeControl: '', moves: 1, eco: '', opening: '' }), { meta: '1 move', opening: '' });
-  assert.deepEqual(describeDetails({ timeClass: 'rapid', timeControl: '10 min', moves: 0, eco: '', opening: 'Italian Game' }), { meta: 'rapid 10 min', opening: 'Italian Game' });
+  assert.deepEqual(describeDetails({ timeClass: 'rapid', timeControl: '10 min', moves: 0, eco: '', opening: 'Italian Game' }), { meta: 'Rapid 10 min', opening: 'Italian Game' });
 });
 
 /* ---------------- paging: Load more until the games run out ---------------- */
