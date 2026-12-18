@@ -9,6 +9,10 @@ import { isSupportedChessUrl } from '../../analyze-flow.js';
 import { describeEntry, describeDetails, isValidUsername } from '../../recent-games.js';
 import { parseGameId, parseFlip, gameMeta } from '../../chesscom.js';
 import { parseLichessGameId, parseLichessFlip } from '../../lichess.js';
+// The real i18n modules: popup.js's import lines are stripped like every other import, so the
+// globals below are what the popup actually runs against — translation is exercised for real.
+import { createTranslator, loadLanguage, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, LANGUAGES, languageById } from '../../lib/i18n/index.js';
+import { createWorkspaceLocalization } from '../../lib/i18n/workspace.js';
 
 const html = fs.readFileSync(new URL('../../popup.html', import.meta.url), 'utf8');
 const raw = fs.readFileSync(new URL('../../popup.js', import.meta.url), 'utf8');
@@ -30,11 +34,22 @@ export async function popup(t, { storage = {}, pager } = {}) {
   const win = dom.window;
   const store = structuredClone(storage), writes = [];
   const calls = { fetches: [], opened: [], closed: 0, tabQueries: 0, createdTabs: [] };
+  const storageListeners = [];
+  // A real storage.set notifies onChanged listeners in every context (including the writer),
+  // so the harness does the same — the popup's double-apply guard gets the same exercise.
+  const fireStorageChanges = (values, area = 'local') => {
+    const changes = {};
+    for (const [k, v] of Object.entries(values)) changes[k] = { oldValue: undefined, newValue: v };
+    for (const fn of storageListeners) fn(changes, area);
+  };
   const browserAPI = {
     storage: { local: {
       async get(key) { return typeof key === 'string' ? { [key]: store[key] } : { ...store }; },
-      async set(values) { writes.push(structuredClone(values)); Object.assign(store, structuredClone(values)); },
+      async set(values) { writes.push(structuredClone(values)); Object.assign(store, structuredClone(values)); fireStorageChanges(structuredClone(values)); },
       async remove(key) { for (const k of Array.isArray(key) ? key : [key]) delete store[k]; },
+    }, onChanged: {
+      addListener(fn) { storageListeners.push(fn); },
+      removeListener(fn) { const i = storageListeners.indexOf(fn); if (i >= 0) storageListeners.splice(i, 1); },
     } },
     tabs: {
       query: async () => { calls.tabQueries++; return []; },
@@ -64,6 +79,8 @@ export async function popup(t, { storage = {}, pager } = {}) {
     getComputedStyle: win.getComputedStyle, structuredClone, console, URL, Date, Math, JSON, Object, Array,
     browserAPI, createRecentGamesPager, describeEntry, describeDetails, isValidUsername,
     openAnalysisTab, isSupportedChessUrl,
+    createTranslator, loadLanguage, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, LANGUAGES, languageById,
+    createWorkspaceLocalization,
     analyzeActiveTab: async () => {}, reloadActiveAndAnalyze: async () => {},
     findGameById: async () => null, parseGameId, parseFlip, gameMeta,
     parseLichessGameId, parseLichessFlip, fetchLichessPgn: async () => '',
@@ -90,10 +107,16 @@ export async function popup(t, { storage = {}, pager } = {}) {
     return { prevented: event.defaultPrevented, done: settle() };
   };
   const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  // loadLanguage() dynamically imports the catalog (a ~775 KB module on first use) and the
+  // localization engine works through MutationObserver, so language application needs event-loop
+  // turns, not just microtasks. flush() pumps turns until a condition holds (bounded, no clock).
+  const flush = async (until = () => true, limit = 5000) => {
+    for (let i = 0; i < limit && !until(); i++) await new Promise((r) => setImmediate(r));
+  };
   await settle();   // let the popup's own startup finish
   // Drain before closing: a promise still in flight would touch a torn-down document and surface as
   // "asynchronous activity after the test ended" rather than as a real failure.
   t.after(async () => { await settle(); closeWindow(); });
 
-  return { dom, win, document: win.document, $, store, writes, calls, chips, options, fetchClick, pickUser, chooseSite, submit, settle };
+  return { dom, win, document: win.document, $, store, writes, calls, chips, options, fetchClick, pickUser, chooseSite, submit, settle, flush, fireStorageChanges };
 }

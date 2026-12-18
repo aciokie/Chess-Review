@@ -1,0 +1,98 @@
+# Interface languages
+
+Chess Review is in **English** by default. `lib/i18n/languages.js` lists the 16 supported
+languages (id, native name, flag from `flags/<code>.svg`). The picker lives in the popup
+footer; the choice is stored under its own `language` key — never inside `settings` — so
+"Reset all …" buttons and release resets cannot touch it. The browser's language is never
+used to guess one, and there is no first-use prompt.
+
+**Fork port status.** The engine and the workspace catalog are ported; only the **toolbar
+popup** is wired so far (the first slice). Not yet ported/wired:
+
+- the per-language **settings catalogs**: `lib/i18n/messages/<id>.js` exists for all 16
+  languages but is an **empty placeholder** until the settings slice ports the strings (every
+  settings string falls back to its English source meanwhile). Do not delete a placeholder:
+  the dynamic import in `lib/i18n/index.js` is lenient (a missing file leaves settings on
+  English instead of disabling the language), but a truly missing file makes the browser log a
+  failed resource (`ERR_FILE_NOT_FOUND`) on every language switch,
+- the **engine-explanation phrasebooks** (`lib/i18n/explanations/<id>.js`; the translator
+  exposes `explanations: null` until they land and `lib/move-explanation.js` stays English),
+- `lib/i18n/site-labels.js` (the in-page review buttons), and wiring the **analysis
+  workspace, settings UI and Progress page** (the pattern to copy is `popup.js`:
+  `createWorkspaceLocalization(root)` + `setLanguage(createTranslator(id))`).
+
+Strings a catalog does not cover fall back to English — a half-covered page still works;
+it just shows English for the missing rows.
+
+## What is translated today (popup)
+
+Buttons, status lines, hints, placeholders and aria-labels the popup renders, including the
+recent-games rows: result badges (`Win`/`Loss`/`Draw`), time classes (`Blitz`/`Rapid`/…),
+`{0} move(s)`, and the loaded-games templates. Text rendered after the language is applied is
+translated too — the localization engine (`lib/i18n/workspace.js`) observes the DOM, keeps
+the English source of every node in a WeakMap, and re-renders on a live language switch.
+
+Some text stays English on purpose:
+
+- **Move grades** (Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Miss,
+  Blunder). These names match the review badges; `tests/i18n.test.mjs` fails if one becomes a
+  catalog row.
+- **Names**: brand/site names (Chess.com, Lichess, Chess Review), coach characters, piece
+  sets, font families, Stockfish builds, and the picker's native language names (its row is
+  `translate="no"`).
+
+## How a language is chosen and applied
+
+1. The picker writes `language` to extension local storage.
+2. `loadLanguage(id)` dynamically imports that language's catalog **only when chosen**
+   (English is built in and never loads one). It resolves `true` when ready, `false` when the
+   language is unknown or its catalog could not be loaded — the interface then stays English,
+   the choice is not applied, and startup carries on. It never rejects.
+3. `createTranslator(id)` gives the English translator for any language whose catalog is not
+   loaded, so a broken catalog can never affect a working one.
+4. Other open tabs follow the choice through `storage.onChanged`.
+
+Error safety: entries that are not non-empty strings are dropped, surrounding whitespace is
+preserved, and any error while translating shows the English text instead.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `lib/i18n/languages.js` | Supported languages: id, native name, flag; the `language` storage key. |
+| `lib/i18n/index.js` | Loads catalogs; `t`/`text`/`format`/`localize`/`workspace` on the translator. |
+| `lib/i18n/messages/en.js` | English base catalog (empty until the settings slice ports the strings). |
+| `lib/i18n/messages/<id>.js` | The 15 non-English placeholder catalogs — empty on purpose; the settings slice fills them (English fallback covers the gap). |
+| `lib/i18n/workspace-messages.js` | The workspace/popup copy: one row per string, 16 columns — English source plus one column per workspace language. |
+| `lib/i18n/workspace.js` | The localization engine: translates a rendered subtree in place, keeps English sources for live switches. |
+| `lib/i18n/playstyle.js` | Playstyle-label phrasing on top of the workspace catalog. |
+| `tests/i18n.test.mjs` | Defaults, fallback, broken catalogs, templates, and the grade-name guard. |
+| `tests/popup-language.test.mjs` | The real popup.js/popup.html in JSDOM: picker, storage, live translation, templates. |
+
+## Adding a string
+
+Workspace rows use `|` to separate columns; **every column must be filled or left empty
+(empty falls back to English)**. The English source column must byte-match what the DOM
+renders — em dashes, ellipses (`…` vs `...`), apostrophes (`'` vs `’`) included; a mismatch
+fails silently (the row never matches). Keep `{0}`, `{1}` placeholders in all columns —
+captured values are inserted verbatim, so names, moves and ratings stay intact. When the same
+English has two meanings, use `context` (see upstream's `docs/TRANSLATIONS.md` for the
+pattern) — the fork's `text()` path is dormant until the settings slice.
+
+After adding rows: `node --test tests/i18n.test.mjs` (shape + grade guard) and
+`node --test tests/popup-language.test.mjs` (the popup actually renders them).
+
+## Adding a language
+
+The workspace catalog has a fixed column per `WORKSPACE_LANGUAGES` entry, so a new language
+means adding a column (a coordinated edit of `languages.js` and every row) — deliberately
+heavy. The 15 non-English languages are all present; prefer adding a **string** to all
+languages over adding a language.
+
+## Engine explanations (when ported)
+
+`lib/move-explanation.js` finds the facts about a move and asks a phrasebook
+(`lib/i18n/explanations/<id>.js`) to word them; English is never a phrasebook, and any error
+shows the English explanation. Upstream's `docs/TRANSLATIONS.md` describes the phrasebook
+format (message ids, `ing`/`act`/`line` forms, two-line limit, Arabic wrap isolation) —
+follow it when the phrasebooks are ported.

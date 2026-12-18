@@ -142,6 +142,10 @@
       #recentSaved button:hover { color: var(--ink); border-color: color-mix(in oklab, var(--accent) 55%, var(--line)); }
       #recentList:empty { display: none; }
       #recentMore[hidden] { display: none; }
+      /* ---- language picker (footer): the choice lives under its own storage key ---- */
+      #languageRow { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+      #languageFlag { height: 14px; width: auto; border-radius: 2px; flex: none; }
+      #languagePicker { width: auto; flex: 1; padding: 5px 8px; font-size: 12px; }
     </style>
   </head>
   <body>
@@ -202,6 +206,13 @@
       <div id="recentList" style="margin-top: 6px;"></div>
       <button id="recentMore" class="ghost" type="button" hidden style="margin-top: 8px; width: 100%;">Load more games</button>
     </details>
+
+    <!-- translate="no": the native language names identify the language and must never be
+         translated; the engine's excluded-selector list honours this attribute. -->
+    <div id="languageRow" translate="no">
+      <img id="languageFlag" src="flags/GB.svg" alt="" />
+      <select id="languagePicker" aria-label="Interface language"></select>
+    </div>
 
     <script type="module" src="popup.js"></script>
   </body>

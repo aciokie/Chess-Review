@@ -4,6 +4,8 @@ import { findGameById, parseGameId, parseFlip, gameMeta } from "./chesscom.js";
 import { parseLichessGameId, parseLichessFlip, fetchGamePgn as fetchLichessPgn } from "./lichess.js";
 import { createRecentGamesPager, describeEntry, describeDetails, isValidUsername } from "./recent-games.js";
 import { browserAPI } from "./browser-compat.js";
+import { createTranslator, loadLanguage, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, LANGUAGES, languageById } from "./lib/i18n/index.js";
+import { createWorkspaceLocalization } from "./lib/i18n/workspace.js";
 
 const $ = (id) => document.getElementById(id);
 const statusEl = $("status");
@@ -11,6 +13,55 @@ const statusEl = $("status");
 function setStatus(msg, isError = false) {
   statusEl.textContent = msg || "";
   statusEl.classList.toggle("error", !!isError);
+}
+
+/* ---------------- Interface language ---------------- */
+
+// The choice is stored under its own key (never inside `settings`, so a "Reset all …" button
+// cannot touch it), applies at once, and other open tabs follow it through storage.onChanged.
+// English needs no catalog; every string a catalog does not cover falls back to English.
+// Translation happens on the rendered DOM (lib/i18n/workspace.js), so no string in this file
+// needs wrapping — adding a catalog row is all a new string takes.
+let localization = null, languageRequest = 0;
+async function setPopupLanguage(id) {
+  const request = ++languageRequest;
+  const loaded = !id || id === DEFAULT_LANGUAGE || await loadLanguage(id);
+  if (request !== languageRequest || (!loaded && !localization)) return;
+  const translator = createTranslator(loaded ? id : DEFAULT_LANGUAGE);
+  if (translator.hasWorkspace) localization ||= createWorkspaceLocalization(document.body);
+  localization?.setLanguage(translator);
+  const picker = $("languagePicker");
+  if (picker && picker.value !== translator.language) picker.value = translator.language;
+  const flag = $("languageFlag");
+  if (flag) flag.src = `flags/${(languageById(translator.language) || languageById(DEFAULT_LANGUAGE)).flag}.svg`;
+}
+
+function initLanguage() {
+  const picker = $("languagePicker");
+  if (!picker) return;
+  picker.replaceChildren(...LANGUAGES.map(lang => {
+    const option = document.createElement("option");
+    option.value = lang.id;
+    option.textContent = lang.nativeName;
+    return option;
+  }));
+  picker.addEventListener("change", () => {
+    // Apply here as well as through storage.onChanged: a browser does not always deliver the
+    // change to the context that wrote it, and applying twice is idempotent.
+    void setPopupLanguage(picker.value);
+    try { browserAPI.storage.local.set({ [LANGUAGE_STORAGE_KEY]: picker.value }); } catch {}
+  });
+  browserAPI.storage.onChanged?.addListener?.((changes, area) => {
+    if (area === "local" && changes[LANGUAGE_STORAGE_KEY]) void setPopupLanguage(changes[LANGUAGE_STORAGE_KEY].newValue);
+  });
+  (async () => {
+    try {
+      const stored = await browserAPI.storage.local.get(LANGUAGE_STORAGE_KEY);
+      await setPopupLanguage(stored[LANGUAGE_STORAGE_KEY]);
+    } catch {
+      await setPopupLanguage(DEFAULT_LANGUAGE);
+    }
+  })();
 }
 
 // A PGN has either header tags ([Event "…"]) or movetext (1. e4 …). Detect it FIRST, before any
@@ -448,3 +499,4 @@ async function reviewRecentGame(entry, viewer) {
 
 init();
 initRecent();
+initLanguage();
