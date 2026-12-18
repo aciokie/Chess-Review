@@ -20,6 +20,7 @@
     "update:dataset": "node tools/calibration-experiments/update-dataset.mjs"
   },
   "devDependencies": {
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^26.1.0",
     "web-ext": "^10.7.0"
   },
