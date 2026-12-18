@@ -1,0 +1,160 @@
+# Fixed Bugs — living report
+
+A running, detailed log of every bug this repository has found and fixed, in the spirit of
+`AGENTS.md`: **keep it updated — add entries, revise them, remove them only when an entry was
+wrong or duplicated.** Never let it go stale; a future agent should be able to read the newest
+session first and understand what broke, why, and how it was repaired.
+
+Maintenance rules (same force as the AGENTS.md workflow rules):
+
+- One entry per bug, **newest session on top**, headed by the date and the commit(s).
+- Every entry answers four questions: **what the broken logic was**, **what went wrong**
+  (root cause / how it hid), **how it was fixed**, and **how the fix was verified**.
+- Include near-miss incidents that were not code bugs (stale working trees, environment damage)
+  when they nearly reached `main` — marked `INCIDENT`.
+- Update the entry in the same commit as the fix when you can; the report and the code move
+  together.
+- Scratch evidence (probe scripts, browser checks) lives in the gitignored `tmp-ext-test/`;
+  entries here are the durable record, not the scripts.
+
+---
+
+## 2026-12-18 (evening) — bug-hunt + dead-weight session
+
+### 1. The popup said "1 games loaded" after fetching a single game
+- **Broken logic:** `popup.js` `recentCountStatus()` pluralized only its "All …" branch:
+  `All ${n} game${n === 1 ? "" : "s"} loaded…` was correct, but the partial-load branch (more
+  pages remain) hardcoded `` `${n} games loaded. Click one to review it.` `` — so exactly one
+  game rendered "1 games loaded. Click one to review it."
+- **What went wrong:** the two branches were written at different times and only one got the
+  pluralization guard. Nothing tested the partial-load status text, so it never surfaced.
+- **Fix:** applied the same `game${n === 1 ? "" : "s"}` guard to the second branch, and added the
+  matching catalog row `{0} game loaded. Click one to review it.` in all 15 workspace languages
+  (495 catalog lookups machine-verified through the real parser, 0 problems).
+- **Verification:** new regression test in `tests/popup-language.test.mjs` (a `done: false` pager
+  with one game must render "1 game loaded. Click one to review it."); `recent-games`,
+  `popup-language`, `i18n` suites green (40/40).
+
+### 2. Lichess rows rendered "blitz 3+0" while Chess.com rows rendered "Blitz 3+0" — and the lowercase never translated
+- **Broken logic:** `recent-games.js` `describeDetails()` printed `entry.timeClass` verbatim.
+  The Chess.com API supplies a title-cased `time_class` ("Blitz"); Lichess entries carry lowercase
+  ("blitz" from `timeClassFromLichessTimeControl`, locked by an entry-level test). The same popup
+  therefore showed two casings for the same concept, and only the title-cased text matched the
+  translation catalog rows (`Blitz`/`Rapid`/`Bullet`/`Classical` exist; lowercase does not) — so
+  Lichess time classes were never translated in any language.
+- **What went wrong:** a display concern lived in the data layer. The tests locked the lowercase
+  *entry* value (correct — the entry data should stay as the platform reports it), which made the
+  lowercase *display* look intentional.
+- **Fix:** title-cased the first letter in `describeDetails()` (display layer only; entries and
+  their locked tests untouched), updated the three display assertions to the new spec, and fixed
+  the doc comment.
+- **Verification:** `tests/recent-games.test.mjs` green; catalog rows now match both sites.
+
+### 3. `browser-smoke.mjs` leaked a full extension copy + browser profile on every run (~520 MB accumulated)
+- **Broken logic:** every run `mkdtemp`'d a staging copy of the packaged extension per package and
+  a Chrome profile directory under `web-ext-artifacts/` — and never removed them. 29 leaked Chrome
+  copies (494 MB) + 10 Firefox copies had accumulated.
+- **What went wrong:** cleanup was simply never written; the directories are inside a gitignored
+  folder, so nothing ever flagged them.
+- **Fix:** staging dirs and profiles are tracked in `stagingDirs` and removed in the `finally`
+  block (after the browser is killed, with a 500 ms settle for profile locks).
+- **Verification:** syntax + lint green; the existing `release-0.2.5-ID82eT` record still works
+  (a full smoke run is exercised by CI's `browser-smoke.yml` and locally on demand).
+
+### 4. Dead CSS rule and a dead selector query
+- **Broken logic:** `styles.css` still carried `.section-rail.is-compact { … }` although the only
+  code that ever toggled `is-compact` was the dead `place()` method removed earlier the same day
+  (entry 7 below). `lib/learning/workspace.js` `positionCentered()` queried
+  `.section-rail.is-compact:not([hidden])` first — but the Learn page never contains a section
+  rail (that lives on the analysis page), so the query could never match and always fell through
+  to `.topbar`.
+- **What went wrong:** both were left behind by the earlier `place()` removal — the CSS rule was
+  outside the file that changed, and the Learn query was ported code nobody re-audited.
+- **Fix:** removed the CSS rule; simplified the Learn query to `.topbar` with a comment explaining
+  why.
+- **Verification:** learning suites green (8/8); lint green.
+
+### 5. 5.17 GB of stale build artifacts
+- **What went wrong:** `web-ext-artifacts/` held 77 directories: every superseded build
+  (`release-0.2.0` … `release-0.2.5`, including 14 stale builds of the current version) plus all
+  leaked smoke staging dirs from entry 3.
+- **Fix:** deleted everything except `release-0.2.5-ID82eT` (the directory `latest-release.json`
+  points `test:browsers` at) and the JSON records — **5.17 GB → 0.86 GB**. Also removed this
+  session's spent one-shot scratch scripts (`add-i18n-rows.mjs`, `add-singular-row.mjs`,
+  `probe-popup-strings.mjs`); the reusable harnesses (`popup-i18n-browser.mjs`,
+  `verify-i18n-rows.mjs`) and the AGENTS.md-referenced `preview-fixture.mjs` stay.
+- **Lesson recorded:** keep only the current release directory; the smoke script no longer leaks
+  (entry 3).
+
+---
+
+## 2026-12-18 — localization first slice (popup) session
+
+### 6. Every language switch logged `ERR_FILE_NOT_FOUND` in the console
+- **Broken logic:** `loadLanguage(id)` dynamically imported `lib/i18n/messages/<id>.js`, which did
+  not exist for any language (the fork had not ported upstream's per-language settings catalogs).
+  The lenient `.catch(() => null)` kept the feature working — the interface still translated via
+  the workspace catalog — but the browser logged a failed resource (`net::ERR_FILE_NOT_FOUND`) on
+  **every** language switch.
+- **What went wrong:** "graceful degradation in JS" was mistaken for "no observable failure". In
+  this repo a console `ERR_FILE_NOT_FOUND` is precisely the signature of a black-screen module
+  error (see AGENTS.md), so benign-looking console noise is still a defect.
+- **Fix:** created empty placeholder catalogs for all 16 languages (`lib/i18n/messages/*.js` —
+  `{messages: {}, text: {}, context: {}}` with a comment pointing here and to
+  `docs/TRANSLATIONS.md`). The dynamic import now resolves cleanly; settings strings fall back to
+  English until the settings slice fills them.
+- **Verification:** the real-browser check (`tmp-ext-test/popup-i18n-browser.mjs`, Brave over CDP:
+  English default → French render → live switch to German) passes with **zero** console errors,
+  warnings or exceptions.
+
+---
+
+## 2026-12-18 — test/CI hardening + stale-tree session
+
+### 7. Dead `place()` in `lib/section-rail.js` hid a real logic flaw
+- **Broken logic:** the 23-line upstream placement method was never called (analysis.js positions
+  the rail itself via `placeSectionRail()` because upstream's rect math could land it off-screen)
+  and had zero coverage. Its `fits` computation could still report `true` when the rail extended
+  past the caller's `bottom` limit: when the limit was too tight for the minimum rail height, the
+  code kept the unlimited `bottom` and passed the fit check anyway.
+- **What went wrong:** ported dead code that nothing audited; the only "test" was a query
+  selector in the Learn page that could never match (entry 4).
+- **Fix:** removed the method (and its now-dead CSS rule, entry 4) with a comment explaining why
+  there is deliberately no placement method. Also removed the unread `t: Date.now()` field both
+  `gamecache.js` setters wrote (the LRU index owns ordering; nothing ever read `t`).
+- **Verification:** `check:imports`, full suite, lint green (commits `7f8d4dc7`, `b68f438d` era).
+
+### 8. `browser-smoke.mjs` had Windows-only browser paths and crashed when a browser was missing
+- **Broken logic:** the script fell back to hardcoded `C:\Program Files\…` paths and, when the
+  binary was missing (no Firefox on this machine), died with an `ENOENT`-style failure that killed
+  the whole run — the Chrome half never reported. On Linux/macOS it could not run at all.
+- **Fix:** per-platform candidate resolution (`CHROME_PATH`/`FIREFOX_PATH` still win), a missing
+  browser is skipped with a loud warning and a skip entry in `browser-smoke-results.json`, and the
+  run fails only if **nothing** ran; review wait budget raised 120 s → 300 s for slower CI runners.
+  New CI workflow `.github/workflows/browser-smoke.yml` builds the packaged extensions and runs
+  the smoke on every push to `main` + PRs.
+- **Verification:** proven locally on Brave — Chrome half ran end to end (migration, both engine
+  builds' reviews, 5,002-record library, Progress page), Firefox half skipped cleanly (commit
+  `e3e88937`).
+
+### 9. `library-store.js` indexed string `myAcc` as `-1`, silently breaking accuracy sort
+- **Broken logic:** `normalizeRecord()` coerced `savedAt` and `opRating` to numbers for their sort
+  indexes but compared `myAcc` with bare `Number.isFinite(clean.myAcc)` — a legacy/v1 record whose
+  `myAcc` arrived as a string (`"82"`) indexed as `-1` and sorted **below every real score**.
+- **What went wrong:** an asymmetry between three adjacent coercion lines; no v1-era record had a
+  string `myAcc` in practice, so it never surfaced — the new v1→v2 upgrade test found it.
+- **Fix:** coerce like the other two (`Number.isFinite(Number(clean.myAcc)) ? Number(clean.myAcc) : -1`).
+- **Verification:** `tests/library-store.test.mjs` (new, fake-indexeddb) asserts the v1→v2 upgrade
+  normalizes `"82"` → 82; full suite green (commit `cd199a20`).
+
+### INCIDENT — stale working-tree copies nearly reverted shipped fixes (not a code bug)
+- **What happened:** five files (`analysis.js`, `background.js`, `lib/identity.js`,
+  `lib/playstyle.js`, `progress.js`) carried uncommitted edits that byte-matched **older commits**
+  (e.g. `lib/playstyle.js` == `0f2d0681`, before the win/loss seat fix `d630afdd`): they reverted
+  the playstyle seat logic, the accuracy NaN guard, the `rememberAccount` hardening, and deleted
+  the Progress Playstyle section — breaking 3 test suites while HEAD passed them 22/22 (proven in
+  a detached worktree of HEAD).
+- **How it was handled:** the user chose to discard (`git restore`); tree returned to green.
+- **Lesson:** when `git status` shows modifications you did not make, match each file against
+  history (`git diff <commit> -- <file>` per recent commit) **before** trusting or committing it —
+  stale copies can pass a casual read as "feature work" while silently reverting fixes.
