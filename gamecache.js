@@ -36,7 +36,7 @@ export async function setCachedGame(site, id, data) {
   const k = keyFor(site, id);
   try {
     const got = await browserAPI.storage.local.get(INDEX_KEY);
-    await browserAPI.storage.local.set({ [k]: { t: Date.now(), data } });
+    await browserAPI.storage.local.set({ [k]: { data } });
     // Move-to-newest in the index, then evict the oldest once over the cap.
     let index = Array.isArray(got[INDEX_KEY]) ? got[INDEX_KEY].filter((x) => x !== k) : [];
     index.push(k);
@@ -78,7 +78,7 @@ export async function setCachedMonth(archiveUrl, games) {
   const k = MONTH_PREFIX + archiveUrl;
   try {
     const got = await browserAPI.storage.local.get(MONTH_INDEX_KEY);
-    await browserAPI.storage.local.set({ [k]: { t: Date.now(), games } });
+    await browserAPI.storage.local.set({ [k]: { games } });
     let index = Array.isArray(got[MONTH_INDEX_KEY]) ? got[MONTH_INDEX_KEY].filter((x) => x !== k) : [];
     index.push(k);
     const evict = index.length > MAX_MONTHS ? index.splice(0, index.length - MAX_MONTHS) : [];
