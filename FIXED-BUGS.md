@@ -19,6 +19,40 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-20 (polish 2) — adapting upstream UI code (focus/press states + a real tab-order bug)
+
+Context: the ask was "use upstream code in the UI updates". Upstream's tip (`6f52778a`, 2026-12-04)
+has not moved since the port ledger's base, and the fork's design registries are a superset of
+upstream's — so there were no new upstream *variants* to port. What upstream does have is richer
+interaction-state CSS (`:focus-visible` 38 rules vs the fork's 15, `:active` 8 vs 2); the shared
+components were adapted rule by rule (section-rail disc ring + press scale, accuracy-panel rings,
+Reorganize selects, settings chips, controls-bar press outline) and recorded in
+`docs/UPSTREAM_PORT_STATUS.md`. The Learn `:active` states were already ported with the workspace.
+
+### 14. Tab walked into the invisible library panel
+- **Broken logic:** the closed `.lib-panel` was moved off-screen with `transform: translateX(-100%)`
+  only — transform does not remove an element from the tab order or from pointer hits, so a
+  keyboard user tabbing through the review page landed focus on the invisible library controls
+  (rescan/import/list buttons) hanging off the left edge, with no visible focus anywhere.
+- **What went wrong:** the rail is hover-opened, so mouse users never saw the hazard; upstream had
+  already re-shaped this component (a focusable `.lib-tab` button with `aria-expanded` and
+  Escape-to-close) but the fork's rail is still the hover-only `div`, and the closed state's
+  visibility was never considered.
+- **Fix:** the standard pattern — closed panel `visibility: hidden` with
+  `transition: transform .26s, visibility 0s linear .26s` (the slide-out animation stays visible);
+  hover/import-pinned `visibility: visible` with an immediate visibility transition.
+- **Verification:** `tests/styles-a11y.test.mjs` (structural lock on the ported rules and the fix)
+  plus the real-browser check `tmp-ext-test/styles-a11y-browser.mjs` (Brave over CDP, 1600×950
+  viewport — the rail is hidden by design below 1100×600): Chrome parsed all 1032 rules including
+  the ported ones; an 83-stop Tab walk showed the section-rail ring on the disc
+  (`outline: none` on the button, `solid` on the disc, by design) and **zero** stops inside the
+  closed panel; hovering the rail flipped the panel to `visible` and leaving returned it to
+  `hidden` after the slide-out.
+- **Follow-up recorded in the ledger:** the fork's library rail is still mouse-only — upstream's
+  keyboard-accessible `.lib-tab` button is candidate #5 in `docs/UPSTREAM_PORT_STATUS.md`.
+
+---
+
 ## 2026-12-20 (polish) — popup + Progress accessibility
 
 ### 13. The popup shipped with no keyboard focus styling and no reduced-motion guard at all
