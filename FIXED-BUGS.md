@@ -19,6 +19,71 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-20 — deep bug-hunt session (adversarial probes + untested paths)
+
+Method: read the un-audited modules end to end (`library-import.js`, `game-statistics.js`
+insights, `analyze-flow.js`, `playstyle.js`, `tcn.js`, `move-animation.js`, the puzzle badge/arrow
+modules), then probed every pure function with adversarial inputs
+(`tmp-ext-test/bug-probe.mjs` — reusable, gitignored) and checked each suspicious result against
+the tests and the real data before touching anything.
+
+### 10. Playstyle stats silently dropped games whose numbers arrived as strings
+- **Broken logic:** `lib/playstyle.js` `norm()` filtered with strict `Number.isFinite(rec.myAcc)`
+  (and the same for `opAcc`/`myRating`/`opRating`). A record carrying `"82.4"` instead of `82.4` —
+  possible from hand-edited backup JSON or an older save — was treated as "no score" and vanished
+  from `avgAcc`, `bestAcc`, `worstAcc`, `avgElo`. Probe proof: two games (82.4-as-string + 70)
+  reported `avgAcc: 70` instead of `76`.
+- **What went wrong:** same family as the `library-store` `myAccSort` bug fixed on 2026-12-18
+  (entry 9): one coercion line among neighbors, asymmetric with `savedAt` which *is* coerced.
+- **Fix:** `norm()` now coerces numeric strings (`num()` helper); non-numeric, empty and null stay
+  `null` — exactly like a missing score.
+- **Verification:** new test in `tests/playstyle.test.mjs` (string `myAcc`/`myRating` count; junk
+  stays out). Honest footnote: my **first** version of the fix crashed on numeric input
+  (`value.trim()` on a number) — the pre-existing suite caught it before it shipped.
+- **Commit:** this session's commit (see git log).
+
+### 11. The TCN promotion path was completely untested (verified, then locked)
+- **What went wrong:** `decodeTcn`'s promotion branch (`to` indices 64-81 → piece + one of three
+  destination-file options) had **zero** test coverage — the fixtures are real games with no
+  promotions. A subtle off-by-one there would mis-decode every promotion in every live guest-game
+  import.
+- **Investigation:** every form was verified against real boards through `lib/chess.js`: push
+  (`0~` → e7-e8=Q), capture-left (`Z{` → d7-c8=Q), capture-right (`Z}` → d7xe8=Q), black push
+  (`m~` → e2-e1=Q), black capture (`m}` → e2xf1=Q), underpromotion (`0^` → e7-e8=N) — all legal.
+  Two probe traps documented for the next agent: a FEN that leaves a side in check makes chess.js
+  reject *every* move (three false "decoder bugs" came from exactly this), and this chess.js takes
+  strict SAN (`d8=Q`, not `d8q`).
+- **Fix:** not a code bug — a coverage gap. Two tests added to `tests/tcn.test.mjs` (decode shapes
+  + legality on valid boards).
+- **Verification:** both new tests pass; the 61-ply real-game fixtures still decode identically.
+
+### 12. `tcn.js`'s alphabet comment invited a "fix" that would corrupt the decoder
+- **What went wrong:** the module comment said "84-char alphabet" while the string is **85 chars
+  with one duplicate `+`** — intentional, matches the chess-tcn-js reference, and locked by an
+  existing test ("85 chars, 84 unique"). The comment misled this hunt's first pass into flagging
+  the duplicate as a bug (an `INDEX` map overwrite) before the test file revealed the intent.
+- **Fix:** comment corrected to state the truth (85/84-unique, duplicate intentional, indices
+  0-63 squares / 64-81 promotions / rest markers) and to warn against "fixing" it.
+- **Verification:** no code change; `tests/tcn.test.mjs` alphabet-shape test unchanged and green.
+
+### Investigated and cleared (not bugs — do not "fix")
+- **`decodeTcn`'s `from > 75` skip**: documented drop/variant markers; real moveLists decode
+  exactly (61-ply fixture), and any genuinely bad input fails loudly in `chess.move` → the caller
+  falls back to the page's move list. Silently-skipping was checked against the "wrong game" risk:
+  misalignment makes the following `chess.move` throw, which is the safe failure mode.
+- **`GAME_ID_RE` not matching bare `/analysis/{id}`**: documented intended coverage
+  (`/game/{id}`, `/game/live|daily/{id}`, `/analysis/game/live/<id>/review`); `analyze-flow.js`
+  carries a built-in diagnostic that warns to widen the regex if the scheme ever changes.
+- **`moveAnimationDuration` returning NaN for a garbage `animSpeed`**: the slider is bounded 1..10
+  and `learn.js` guards with `Number.isFinite`; a bad value only affects a CSS transition speed.
+- **`displacedBy` / `trimLibrary` / `importRoom` math, `rangeSince` year boundary, `approx`
+  rounding edges, `isValidUsername`, `formatTimeControl` (`"1e3"` → `"1 s"` parseInt semantics)**:
+  all probed; garbage in, harmless out, correct at the boundaries.
+- **`lib/game-statistics.js` insights** (`decisionInsights`/`replyInsights`/`criticalDecisions`/
+  `timingInsights`): conservative "unavailable → null" guards throughout; no defect found.
+
+---
+
 ## 2026-12-18 (evening) — bug-hunt + dead-weight session
 
 ### 1. The popup said "1 games loaded" after fetching a single game

@@ -170,3 +170,19 @@ test('topCountLabel names the phase/situation with the most blunders, not a fixe
   assert.equal(topCountLabel({ ahead: 1, behind: 1, equal: 4 }, situations), 'Equal');
   assert.equal(topCountLabel({ ahead: 3, behind: 1, equal: 0 }, situations), 'Ahead');
 });
+
+test('string-typed numbers are coerced into the stats, never silently dropped', t => {
+  // Backups and older saves can carry myAcc/myRating as strings; before the coercion fix the
+  // game vanished from every accuracy/rating stat (avgAcc ignored it entirely).
+  const result = computePlaystyleStats([
+    normGame({ id: 's1', myAcc: '82.4', myRating: '1500', result: 'win' }),
+    normGame({ id: 's2', myAcc: 70, myRating: 1400, result: 'loss' }),
+  ]);
+  assert.equal(result.avgAcc, 76);
+  assert.equal(result.avgElo, 1450);
+  assert.equal(result.bestAcc.acc, 82.4);
+  assert.equal(result.worstAcc.acc, 70);
+  const junk = computePlaystyleStats([normGame({ myAcc: 'abc', myRating: '', opAcc: null })]);
+  assert.equal(junk.avgAcc, null, 'non-numeric stays out, exactly like a missing score');
+  assert.equal(junk.avgElo, null);
+});

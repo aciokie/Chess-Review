@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { decodeTcn, tcnToPgn, TCN_ALPHABET } from "../lib/tcn.js";
+import { Chess } from "../lib/chess.js";
 
 // The full 84-char TCN alphabet (85 chars with one duplicate `+`, giving 84 unique).
 test("tcn alphabet has 84 unique chars", () => {
@@ -82,4 +83,29 @@ test("tcnToPgn throws on a bad moveList char", () => {
     () => tcnToPgn({ game: { moveList: 'g"', pgnHeaders: { White: "A", Black: "B", Result: "*" } } }),
     /Bad TCN char/
   );
+});
+
+// Promotion tokens: `to` indices 64-81 encode the piece (three consecutive indices each) plus
+// one of three destination-file options — left ((to-1)%3===0), straight (1) or right (2).
+// This whole path was untested until the 2026-12-20 hunt; every form below was additionally
+// verified LEGAL on a real board through lib/chess.js (valid FENs: no side left in check).
+test("decodeTcn decodes every promotion form", () => {
+  assert.deepStrictEqual(decodeTcn("0~"), [{ from: "e7", to: "e8", promotion: "q" }]); // push
+  assert.deepStrictEqual(decodeTcn("Z}"), [{ from: "d7", to: "e8", promotion: "q" }]); // capture right
+  assert.deepStrictEqual(decodeTcn("Z{"), [{ from: "d7", to: "c8", promotion: "q" }]); // capture left
+  assert.deepStrictEqual(decodeTcn("m~"), [{ from: "e2", to: "e1", promotion: "q" }]); // black push
+  assert.deepStrictEqual(decodeTcn("m}"), [{ from: "e2", to: "f1", promotion: "q" }]); // black capture right
+  assert.deepStrictEqual(decodeTcn("0^"), [{ from: "e7", to: "e8", promotion: "n" }]); // underpromotion
+});
+
+test("decoded promotions are legal moves on real boards", () => {
+  const play = (fen, tokens) => {
+    const chess = new Chess(fen);
+    chess.move(decodeTcn(tokens)[0]);
+    return chess.pgn();
+  };
+  assert.match(play("6k1/4P3/8/8/8/8/8/4K3 w - - 0 1", "0~"), /e8=Q\+/);
+  assert.match(play("4r1k1/3P4/8/8/8/8/8/3K4 w - - 0 1", "Z}"), /e8=Q/);
+  assert.match(play("4k3/8/8/8/8/8/4p3/2K5 b - - 0 1", "m~"), /e1=Q\+/);
+  assert.match(play("6k1/4P3/8/8/8/8/8/4K3 w - - 0 1", "0^"), /e8=N/);
 });
