@@ -146,6 +146,20 @@
       #languageRow { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
       #languageFlag { height: 14px; width: auto; border-radius: 2px; flex: none; }
       #languagePicker { width: auto; flex: 1; padding: 5px 8px; font-size: 12px; }
+
+      /* ---- keyboard focus: a themed ring for every control that has none of its own.
+         Inputs/textarea already signal focus through their border colour (input:focus above),
+         so they keep that indicator instead of doubling it with an outline. ---- */
+      button:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px;
+      }
+      .recent-row:focus-visible { outline-offset: -2px; }
+      #recentSaved button:focus-visible { outline-offset: 1px; }
+
+      /* ---- reduced motion: same blanket guard the Progress page uses (progress.html) ---- */
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation: none !important; transition: none !important; }
+      }
     </style>
   </head>
   <body>

@@ -19,6 +19,32 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-20 (polish) — popup + Progress accessibility
+
+### 13. The popup shipped with no keyboard focus styling and no reduced-motion guard at all
+- **What was broken:** `popup.html` (its own inline design system) had **zero** `:focus-visible`
+  rules and **zero** `prefers-reduced-motion` handling while running seven transitions: keyboard
+  users got Chrome's default UA ring on a themed dark UI, and motion-sensitive users had no way to
+  opt out. The analysis page (`styles.css`) and Learn (`learn.css`) already had both; the Progress
+  page was audited and **already ships** a global focus ring plus a blanket
+  `* { animation/transition: none !important }` guard and a `reducedMotion()`-checked count-up —
+  no change needed there.
+- **Fix:** house-style accent rings (`outline: 2px solid var(--accent)`) on
+  `button/select/summary/a:focus-visible` (tightened offsets for recent rows and chips); inputs
+  and textareas keep their existing border-colour focus indicator instead of doubling it; and the
+  same blanket reduced-motion guard progress.html uses.
+- **Verification:** `tests/popup-a11y.test.mjs` (structural: the rules exist in the shipped block
+  and parse as valid CSS through JSDOM) **plus** a real-browser check
+  (`tmp-ext-test/popup-a11y-browser.mjs`, Brave over CDP): a Tab walk hit 11 distinct controls and
+  every BUTTON/SUMMARY/SELECT showed a computed `solid 2px` ring; with `prefers-reduced-motion`
+  pinned to `no-preference` `.primary` computed `0.15s, 0.05s` transitions, and under emulated
+  `reduce` every control computed `0s`.
+- **Discovery recorded in AGENTS.md:** headless Chrome/Brave defaults `prefers-reduced-motion` to
+  **reduce** — the first run of the browser check "failed" precisely because the guard was already
+  silencing transitions. A check that asserts motion must pin `no-preference` first.
+
+---
+
 ## 2026-12-20 — deep bug-hunt session (adversarial probes + untested paths)
 
 Method: read the un-audited modules end to end (`library-import.js`, `game-statistics.js`
