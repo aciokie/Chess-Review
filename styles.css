@@ -934,6 +934,13 @@ button.gstat-jump:focus-visible { outline: 2px solid var(--accent); outline-offs
 .acc-band-card .phase-cell i { font-size: 8.5px; }
 .acc-band-card .phase-cell b { font-size: 12px; }
 .acc-band-card .phase-cell .phase-elo { font-size: 9px; }
+/* The overview reveal's animated copies (ported from upstream's lib/panel-designs.css): the
+   invisible ghost reserves the final geometry, the accessible copy carries the true text for
+   screen readers, and the ink counts up on top. Without these rules the reveal renders garbled. */
+.acc-reveal-slot { display: inline-block; position: relative; white-space: pre; }
+.acc-reveal-ghost { visibility: hidden; }
+.acc-reveal-accessible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.acc-reveal-ink { position: absolute; inset: 0; white-space: pre; text-align: inherit; }
 /* Two-sided comparison: player one | measure | player two, no boxes, just quiet rows. */
 .acc-modern .acc-cmp { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px 7px; border-radius: 12px;
   background: color-mix(in oklab, var(--ink) 3.5%, transparent); }

@@ -50,6 +50,9 @@ test('the banded overview colours each phase accuracy like the scorecards (upstr
   S.acc = {w: 95, b: 84};
   S.phaseAcc = {w: {opening: 92, middlegame: 70, endgame: 40}, b: {opening: 55, middlegame: 81, endgame: null}};
   a.call('renderStats');
+  // This render completes a review, so the overview reveal is mounted; settle it so the
+  // textContent assertions below see the final DOM (the harness never runs rAF frames).
+  a.run('overviewReveal.stop()');
   const cells = phase => [...doc.querySelector(`.acc-phase-row[data-phase="${phase}"]`).querySelectorAll('.acc-phase-value')];
   assert.equal(cells('opening')[0].dataset.phaseCategory, 'excellent', 'White 92');
   assert.equal(cells('opening')[1].dataset.phaseCategory, 'mistake', 'Black 55');

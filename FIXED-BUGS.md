@@ -19,6 +19,38 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 3) — overview-reveal port (upstream #5, display-only)
+
+### 17. Two defects a naive port would have shipped — caught before it landed
+- **What would have gone wrong #1 — restored reviews replayed the count-up on every open.**
+  The reveal's mount guard rides on `S.restoredAnalysis`, a field the fork never had: its
+  restore path (`canRestoreAnalysis`) filled in the saved evals but set no marker. Upstream's
+  rule is explicit ("Saved reviews open with their full results"), so without the flag every
+  reopened game would animate its numbers from zero — the exact behavior upstream guards against.
+  **Fix:** the restore branch now stamps `S.restoredAnalysis = !!restored` on every apply pass,
+  and the mount guard reads it. **Reproducing test:** the integration test in
+  `tests/overview-reveal.test.mjs` (restored flag set → no slots, no `data-revealing`), plus the
+  real-browser phase 2 (reopen the same game → full results, zero replay).
+- **What would have gone wrong #2 — the reveal rendered garbled.** The module emits
+  `.acc-reveal-slot/ghost/ink/accessible` spans; upstream styles them in `lib/panel-designs.css`,
+  a file the fork does not have. Porting the JS alone would have stacked the ghost, ink and
+  accessible copies visibly on top of each other. **Fix:** the four rules live in `styles.css`
+  now, with a **structural lock test** so a deleted rule fails the suite.
+- **Harness lessons re-confirmed the hard way:** the `job:<id>` handoff is one-shot — the
+  second-open browser phase died on "Analysis data not found" until the job was reseeded
+  (AGENTS.md documents the trap; the script now reseeds). And headless Brave defaults
+  `prefers-reduced-motion: reduce`, so the first run's "window not caught" INFO was the reveal
+  *correctly skipping* — pinning `no-preference` caught it live (`revealing: true`, 14 slots,
+  ink mid-count at `11.8`).
+- **Verification:** `tests/overview-reveal.test.mjs` (7 tests: controlled-frame animation to
+  completion + restore, `once` semantics, `matches`, reduced-motion skip, disabled mount, the
+  CSS lock, and the renderStats integration incl. the restored guard), full suite 1091/1091, and
+  `tmp-ext-test/overview-reveal-browser.mjs` (real nnue review → caught the animation window →
+  settled to the true values with phase bands intact → restored second open never replayed →
+  clean console).
+
+---
+
 ## 2026-12-22 (slice 2) — phase-performance port (upstream #5, display-only)
 
 ### 16. A corrupt accuracy value was banded "Blunder" instead of "no data"

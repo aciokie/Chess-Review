@@ -26,6 +26,7 @@ import { createAccuracyNavigation } from "./lib/accuracy-navigation.js";
 import { createSectionRail, SECTIONS } from "./lib/section-rail.js";
 import { computePlaystyleStats, playstylePercent, playstyleAcc, playstyleElo } from "./lib/playstyle.js";
 import { phasePerformance } from "./lib/phase-performance.js";
+import { createOverviewReveal } from "./lib/overview-reveal.js";
 import { explainMove, explanationPv } from "./lib/move-explanation.js";
 import { compareEngines, scoreText, isComparableBuild } from "./lib/engine-comparison.js";
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns, migrateModernAccuracyDesign } from "./lib/panel-designs.js";
@@ -5384,6 +5385,11 @@ function updateQualityShares(root, sides) {
     }
   });
 }
+// The overview reveal (ported from upstream's lib/overview-reveal.js): one count-up / writing
+// pass over the banded accuracy overview when a fresh review completes. renderStats guards it so
+// restored reviews open with their full results and background refinements never replay it.
+const overviewReveal = createOverviewReveal({ requestFrame: callback => requestAnimationFrame(callback), cancelFrame: id => cancelAnimationFrame(id) });
+
 function renderStats() {
   const isExplore = S.meta?.explore === true;
   if (isExplore) {
@@ -5421,6 +5427,16 @@ function renderStats() {
   const list = S.qbreakExpanded ? QBREAK_FULL : QBREAK_SUMMARY;
 
   const page = S.accuracyPage === 1 ? 1 : S.accuracyPage === 2 ? 2 : 0;
+  // Overview reveal (upstream): skip the re-render entirely while the SAME reveal is still
+  // running, and stop any other reveal before building fresh content. `once` names the review
+  // (design + batch generation + side) so background refinements of a finished review — which
+  // change the values but not the review — never count the totals up again.
+  const revealOnce = JSON.stringify([design, S.batchGen, S.meSide]);
+  const revealKey = JSON.stringify([design, S.batchGen, S.meSide, S.acc]);
+  const animate = S.settings.uiAnim !== false && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (phaseBand && !S.analyzing && !page && animate
+      && overviewReveal.matches(UI.stats.firstChild, S.positions, revealKey)) return;
+  overviewReveal.stop();
   // In-place counter update during analysis on the quality page (so the loader animation doesn't
   // restart); the other pages keep their built skeleton until the next full render.
   if (S.analyzing && statsRefs && statsRefs.expanded === S.qbreakExpanded && statsRefs.page === page) {
@@ -5561,6 +5577,12 @@ function renderStats() {
       page === 0 && (!phaseModern || phaseBand) ? null : players,
       content),
   ));
+  // Play the reveal only for a freshly completed review on the Accuracy page: restored reviews
+  // open with their full results, and a blank workspace has nothing to count up (upstream's rule).
+  if (phaseBand && !S.analyzing && !page && !S.blank && !S.restoredAnalysis
+      && Object.values(S.acc || {}).some(Number.isFinite)) {
+    overviewReveal.mount(UI.stats.firstChild, { game: S.positions, key: revealKey, once: revealOnce, enabled: animate, includePhases: true });
+  }
   statsRefs = S.analyzing ? { expanded: S.qbreakExpanded, page, rows } : null;
   accuracyNavigation?.sync(page);
 // Circular accuracy gauge (SVG). value: 0-100 or null; busy: analyzing; banded: color ring by band.
@@ -8071,6 +8093,7 @@ async function setSetting(key, value) {
   if (key === "showThreat") renderThreatArrow();
   if (key === "engineExplanations" || key === "loaderStyle") renderReview();
   if (key === "loaderStyle") renderStats();
+  if (key === "uiAnim" && value === false) overviewReveal.stop();
   // Propagate a launch-shortcut change to the background service worker so it can
   // re-register the chrome.commands shortcut (manifest value is static; this overrides it).
   if (key === "shortcutLaunch") {
@@ -9958,6 +9981,9 @@ async function applyGame(payload) {
     try { const k = analysisCacheKey(currentGameId()); const s = await browserAPI.storage.local.get(k); saved = s[k] || null; } catch {}
   }
   const restored = canRestoreAnalysis(saved);
+  // The reveal guard reads this: a restored review opens with its full results, never a
+  // replayed count-up (upstream's S.restoredAnalysis rule).
+  S.restoredAnalysis = !!restored;
   if (restored) {
     S.evals = saved.evals;
     S.bests = saved.bests;
