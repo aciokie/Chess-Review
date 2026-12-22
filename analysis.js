@@ -14,7 +14,7 @@ import { publicGameAccuracy, sf19GameAccuracy, expectedPoints, SF19_OUTCOME } fr
 import { calibratedReview, scoringEvidenceComplete } from "./lib/calibrated-review.js";
 import { analyseCalibratedPosition } from "./lib/calibrated-search.js";
 import { isSf19Build, SF19_DEPTH } from "./lib/scoring-builds.js";
-import { moveGrade } from "./lib/move-grades.js";
+import { moveGrade, gradeSvg } from "./lib/move-grades.js";
 import { gameStatistics, gamePhases } from "./lib/game-statistics.js";
 import { detectMotifs, MOTIF_TYPES } from "./lib/tactical-motifs.js";
 import { rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY } from "./lib/player-history.js";
@@ -2535,6 +2535,21 @@ function applyLayout() {
   for (const mod of UI.canvas.querySelectorAll(".mod")) {
     const key = mod.getAttribute("data-mod");
     applyPanelBox(mod, custom ? S.layout[key] : reference ? reference[key] : null);
+  }
+  // The coach portrait floats over the right edge of the insight panel in the automatic
+  // composition, so the panel's head row (badge, move, grade, eval) clears it. The portrait's
+  // box is in stage pixels, but the head's padding lives inside the panel's SCALED inner
+  // (transform: scale), so the CSS divides by the panel scale it gets here — a fixed constant
+  // misfits at every window size, and zero (the old rule) put the grade/eval under the avatar.
+  const coachW = reference?.coach?.w;
+  const panelScaleW = reference?.review?.scale;
+  if (coachW) {
+    UI.canvas.style.setProperty("--coach-box-w", Math.round(coachW) + "px");
+    UI.canvas.style.setProperty("--coach-panel-scale",
+      String(Number.isFinite(panelScaleW) && panelScaleW > 0 ? panelScaleW : 1));
+  } else {
+    UI.canvas.style.removeProperty("--coach-box-w");
+    UI.canvas.style.removeProperty("--coach-panel-scale");
   }
   fitEnginePanel();
   fitGraphFoot();                       // a layout rebuild resets the module height; the footer row stays
@@ -5131,7 +5146,15 @@ function renderMoveComment() {
   head.append(el("span", { class: "ip-move" }, sanDisplay));
   // Score within the category (0-10), a finer reading than the category alone; never an input to accuracy.
   const grade = S.analysisMode ? activePos()?.moveGrade : S.moveGrades?.[S.idx];
-  if (cfg && Number.isFinite(grade)) head.append(el("span", { class: "ip-grade", title: "Move score within its category (0–10). It does not change accuracy or rating.", style: { color: cfg.color } }, grade.toFixed(1)));
+  // The scored badge (upstream's gradeSvg disc, ported 2026-12-22) — coach panel only; every
+  // other surface keeps the static category icon. Settings keys the art reads (badgeFont,
+  // badgeAppearance, badgeSymbols) do not exist yet, so it renders the upstream defaults:
+  // solid disc, Space Mono numerals. Book moves have no finite grade and keep the plain head.
+  if (cfg && Number.isFinite(grade)) head.append(el("span", {
+    class: "ip-grade-badge",
+    title: "Move score within its category (0–10). It does not change accuracy or rating.",
+    html: gradeSvg(cls, grade, categoryName(cls), false, S.settings),
+  }));
   if (evTxt) head.append(el("span", { class: "ip-eval " + (evCp >= 0 ? "pos" : "neg") }, evTxt));
   body.append(head);
 

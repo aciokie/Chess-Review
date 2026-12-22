@@ -19,6 +19,37 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 6) — the coach avatar covered the coach panel's score/eval
+
+### 20. In the default (automatic) layout, the coach portrait sat ON the insight panel's head row
+- **What was broken (user-reported, measurement-proven):** with the coach on (the default), the
+  insight panel's head row — category badge, move, **score**, eval — ran full width UNDER the
+  floating coach portrait. Measured at 1600×950: `ip-eval` was 100% inside the coach box
+  (30×19px overlap = the entire element), and the score pill, when present, sat beside it in the
+  same covered strip. The responsive grid layout was fine (its head kept a 104–182px clearance);
+  only the fork's default composition was affected — i.e. almost every user.
+- **Root cause:** the full-HD rule zeroed the head's clearance (`padding-right: 0`, commented
+  "the evaluation stays at the right edge beside the coach") — but the layout engine places the
+  coach box OVER the panel's right edge (`coach.x = sideX + sideW − coachW`), so the panel's
+  right edge is *under* the portrait, not beside it. A second trap surfaced while fixing: the
+  first attempt (`coach width − pad`) still left a 10px overlap, because the head's padding lives
+  inside the panel's `transform: scale(...)` inner while the coach box is in stage pixels — at
+  the measured 0.924 panel scale, 120 layout px of padding is only ~111 stage px.
+- **Fix:** `applyLayout()` now writes the MEASURED coach box width (`--coach-box-w`) and the
+  panel content scale (`--coach-panel-scale`) onto the stage; the full-HD head rule computes
+  `max(0px, calc(var(--coach-box-w, var(--coach-clear)) / var(--coach-panel-scale, 1) - var(--pad)))`
+  — stage px divided back through the scale, minus the ip-body padding that already counts
+  toward the clearance. The `--coach-clear` constant stays as a safe over-clearing fallback;
+  grid mode is untouched (the variables are removed when the composition is inactive).
+- **Verification:** `tmp-ext-test/coach-overlap-browser.mjs` measures real rects and exact
+  intersection areas in both layouts: before — eval overlap `{w:30,h:19}` (full element);
+  after — **zero overlap on every head child in both layouts**, head padding exactly
+  132/0.924−12 = 130.9px as derived. Same harness then proved the ported scored badge (below):
+  disc renders with the category colour + numeral, the static icon stays, the old pill is gone,
+  and Badge Space Mono loads from the bundled `fonts/`. Full suite green (1,113 tests).
+
+---
+
 ## 2026-12-22 (slice 5) — upstream chess.js adoption (960-capable) + the en-passant landmine
 
 ### 19. `put()`/`remove()` wiped a legal en-passant square every time (pre-existing, inherited from upstream lineage)

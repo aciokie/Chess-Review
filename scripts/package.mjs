@@ -20,7 +20,7 @@ const files = ['analysis.html', 'analysis.js', 'analyze-flow.js', 'background.js
   'preview.html', 'preview.js', 'progress.html', 'progress.js', 'recent-games.js', 'screen-preview.html', 'styles.css',
   'learn.html', 'learn.js', 'learn.css',
   'LICENSE', 'ATTRIBUTIONS.md', 'THIRD_PARTY_NOTICES.md', 'PRIVACY.md', 'README.md', 'RELEASE.md'];
-const directories = ['backgrounds', 'data', 'engine', 'flags', 'icons', 'lib', 'pieces-img', 'sounds'];
+const directories = ['backgrounds', 'data', 'engine', 'flags', 'fonts', 'icons', 'lib', 'pieces-img', 'sounds'];
 // Explicitly retain only the two selectable GPLv2+ piece sets.
 const pieceSets = ['cburnett', 'merida'];
 async function copyInputs(from, to, entries) {

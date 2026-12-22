@@ -5,7 +5,7 @@ import { Chess } from '../../lib/chess.js';
 import { flagCodeForCountryId, countryNameForId } from '../../flags.js';
 import { canonicalGameId, analysisCacheKey, simpleHash } from '../../gameid.js';
 import { publicGameAccuracy, sf19GameAccuracy, expectedPoints, SF19_OUTCOME } from '../../lib/public-scoring.js';
-import { moveGrade } from '../../lib/move-grades.js';
+import { moveGrade, gradeSvg } from '../../lib/move-grades.js';
 import { calibratedReview, scoringEvidenceComplete } from '../../lib/calibrated-review.js';
 import { analyseCalibratedPosition } from '../../lib/calibrated-search.js';
 import { isSf19Build, SF19_DEPTH } from '../../lib/scoring-builds.js';
@@ -63,7 +63,7 @@ export function app(t, { url = 'https://extension.test/analysis.html#explore', h
     URL, TextEncoder, btoa, console, Chess, flagCodeForCountryId, countryNameForId, browserAPI,
     canonicalGameId, analysisCacheKey, simpleHash,
     publicGameAccuracy, sf19GameAccuracy, calibratedReview, scoringEvidenceComplete, analyseCalibratedPosition,
-    isSf19Build, SF19_DEPTH, NATIVE_SCORING_CAPABILITY, expectedPoints, SF19_OUTCOME, moveGrade,
+    isSf19Build, SF19_DEPTH, NATIVE_SCORING_CAPABILITY, expectedPoints, SF19_OUTCOME, moveGrade, gradeSvg,
      LIBRARY_LIMIT: 1000, ANALYSIS_CACHE_LIMIT: 1000,
     matedKingSquare, mateMark,
     rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY, identityForGame, libraryFlip,

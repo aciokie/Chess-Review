@@ -217,3 +217,32 @@ Distributed by Lichess (lila); high-quality vector SVGs.
 
 These original assets are separate from the four Lichess move / board MP3 recordings
 listed above. Retain original recordings/design files as supporting provenance.
+
+## Fonts
+
+The extension bundles unmodified fonts from the Google Fonts repository under
+the SIL Open Font License 1.1. They permit use and redistribution, including
+commercial use. Fonts load locally; selecting one sends no network request.
+Each font's copyright notice and full license accompany it in `fonts/`:
+
+- [Inter](https://github.com/google/fonts/tree/main/ofl/inter) — `fonts/inter-OFL.txt`
+- [Manrope](https://github.com/google/fonts/tree/main/ofl/manrope) — `fonts/manrope-OFL.txt`
+- [Sora](https://github.com/google/fonts/tree/main/ofl/sora) — `fonts/sora-OFL.txt`
+- [Space Grotesk](https://github.com/google/fonts/tree/main/ofl/spacegrotesk) — `fonts/spacegrotesk-OFL.txt`
+- [Rajdhani](https://github.com/google/fonts/tree/main/ofl/rajdhani) — `fonts/rajdhani-OFL.txt`
+- [Space Mono](https://github.com/google/fonts/tree/main/ofl/spacemono) — `fonts/spacemono-OFL.txt`
+- [Lato](https://github.com/google/fonts/tree/main/ofl/lato) — `fonts/lato-OFL.txt`
+- [Nunito](https://github.com/google/fonts/tree/main/ofl/nunito) — `fonts/nunito-OFL.txt`
+- [Quicksand](https://github.com/google/fonts/tree/main/ofl/quicksand) — `fonts/quicksand-OFL.txt`
+- [Oswald](https://github.com/google/fonts/tree/main/ofl/oswald) — `fonts/oswald-OFL.txt`
+- [Barlow Condensed](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) — `fonts/barlowcondensed-OFL.txt`
+- [Fira Sans](https://github.com/google/fonts/tree/main/ofl/firasans) — `fonts/firasans-OFL.txt`
+- [Fira Mono](https://github.com/google/fonts/tree/main/ofl/firamono) — `fonts/firamono-OFL.txt`
+- [Lora](https://github.com/google/fonts/tree/main/ofl/lora) — `fonts/lora-OFL.txt`
+- [Bitter](https://github.com/google/fonts/tree/main/ofl/bitter) — `fonts/bitter-OFL.txt`
+- [Cabin](https://github.com/google/fonts/tree/main/ofl/cabin) — `fonts/cabin-OFL.txt`
+
+The scored move badge (the coach panel's `gradeSvg` disc, ported from the upstream
+project on 2026-12-22) renders its numerals in the bundled badge fonts above and
+its optional category emblems from `lib/category-badges.js` — original SVG artwork
+created for the upstream project (GPL-3.0), redistributed here unmodified.
