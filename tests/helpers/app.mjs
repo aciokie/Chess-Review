@@ -19,6 +19,7 @@ import { panelGroupBounds, scalePanelGroup, movePanelGroup } from '../../lib/pan
 import { createAccuracyNavigation } from '../../lib/accuracy-navigation.js';
 import { createSectionRail } from '../../lib/section-rail.js';
 import { computePlaystyleStats } from '../../lib/playstyle.js';
+import { phasePerformance, PHASE_PERFORMANCE_BANDS } from '../../lib/phase-performance.js';
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns } from '../../lib/panel-designs.js';
 import { UI_SETUPS } from '../../lib/ui-setups.js';
 import { BUTTON_PREVIEW_VERSION } from '../../lib/button-preview.js';
@@ -66,7 +67,7 @@ export function app(t, { url = 'https://extension.test/analysis.html#explore', h
     rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY, identityForGame, libraryFlip,
     fullHdReferenceLayout, panelScale, panelGroupBounds, scalePanelGroup, movePanelGroup, createAccuracyNavigation,
     createSectionRail,
-    computePlaystyleStats,
+    computePlaystyleStats, phasePerformance, PHASE_PERFORMANCE_BANDS,
     PANEL_DESIGNS, panelDesign, normalizePanelDesigns, UI_SETUPS, BUTTON_PREVIEW_VERSION,
     isComparableBuild, scoreText, createLibraryImport, trimLibrary, explainMove, explanationPv, gameStatistics, gamePhases,
      createLibraryStore: options => createLibraryStore({...options, localOnly: true}),

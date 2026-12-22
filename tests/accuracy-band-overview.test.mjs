@@ -42,6 +42,31 @@ test('banded overview adds overall scores and uses the same five performance ban
   assert.equal(doc.querySelector('.acc-scorecards'), null, 'the earlier phase view remains unchanged');
 });
 
+test('the banded overview colours each phase accuracy like the scorecards (upstream phase-performance port)', t => {
+  const a = app(t), S = loadGame(a, '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6');
+  a.call('computeDerived'); a.call('buildUI'); a.call('renderAll');
+  const doc = a.dom.window.document;
+  S.settings.accuracyDesign = 'phases-band';
+  S.acc = {w: 95, b: 84};
+  S.phaseAcc = {w: {opening: 92, middlegame: 70, endgame: 40}, b: {opening: 55, middlegame: 81, endgame: null}};
+  a.call('renderStats');
+  const cells = phase => [...doc.querySelector(`.acc-phase-row[data-phase="${phase}"]`).querySelectorAll('.acc-phase-value')];
+  assert.equal(cells('opening')[0].dataset.phaseCategory, 'excellent', 'White 92');
+  assert.equal(cells('opening')[1].dataset.phaseCategory, 'mistake', 'Black 55');
+  assert.ok(cells('opening')[0].style.color, 'the band colour is applied inline');
+  assert.equal(cells('middlegame')[0].dataset.phaseCategory, 'inacc', '70');
+  assert.equal(cells('middlegame')[1].dataset.phaseCategory, 'good', '81');
+  const endgame = cells('endgame');
+  assert.equal(endgame[0].dataset.phaseCategory, 'blunder', '40');
+  assert.equal(endgame[1].dataset.phaseCategory, undefined, 'a missing phase score stays unband');
+  assert.equal(endgame[1].textContent, '—');
+  // The Elo columns are never banded.
+  for (const phase of ['opening', 'middlegame', 'endgame']) {
+    assert.equal([...doc.querySelectorAll(`.acc-phase-row[data-phase="${phase}"] .acc-phase-elo`)]
+      .some(node => node.dataset.phaseCategory), false);
+  }
+});
+
 test('unmodified Modern users migrate once; deliberate custom choices stay put', () => {
   const modern = {uiSetup: 'modern', accuracyDesign: 'pages'};
   assert.equal(migrateModernAccuracyDesign(modern), true);

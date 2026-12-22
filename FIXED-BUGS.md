@@ -19,6 +19,31 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 2) — phase-performance port (upstream #5, display-only)
+
+### 16. A corrupt accuracy value was banded "Blunder" instead of "no data"
+- **Broken logic:** the fork's inline `accuracyBandCategory` guarded only non-finite values —
+  an out-of-range accuracy (`-5`, `150`, from a corrupt save or a hand-edited backup) fell
+  through to the `"blunder"` band and painted the summary as if the number were real.
+- **What went wrong:** the inline threshold table predates the guarded version reaching the
+  fork; when the banded overview was ported (`d406deb7`) the band colours came across but the
+  range guard did not.
+- **Fix:** ported upstream's `lib/phase-performance.js` **verbatim**; `accuracyBandCategory` now
+  delegates (`phasePerformance(value)?.category ?? null`) — one threshold table shared by the
+  dials, scorecards and phase rows. The port also brings upstream's behaviour of banding each
+  phase accuracy in the banded overview (like `renderPhaseReport`'s cells): `data-phase-category`
+  + the QUALITY colour inline, Elo columns neutral, a missing score never banded.
+- **Verification:** `tests/phase-performance.test.mjs` (thresholds + the range guard, `-5` →
+  null), extended `tests/accuracy-band-overview.test.mjs` (phase rows banded per side, missing
+  score unband, Elo columns neutral), and the real-browser check
+  `tmp-ext-test/phase-band-browser.mjs` (a real nnue review → banded, coloured phase cells,
+  scorecards intact, clean console). Full gate 1084/1084.
+- **Harness note:** the first run failed with `phasePerformance is not defined` — the vm harness
+  strips every `import` line, so a new `lib/` module analysis.js imports must also be injected
+  into `tests/helpers/app.mjs`'s context. Recorded as a reminder in AGENTS.md's Test Notes.
+
+---
+
 ## 2026-12-22 — keyboard-accessible library rail (upstream port #6, adapted + enhanced)
 
 ### 15. The library rail was mouse-only — keyboard users could not open the Library at all

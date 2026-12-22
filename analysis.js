@@ -25,6 +25,7 @@ import { panelGroupBounds, scalePanelGroup, movePanelGroup } from "./lib/panel-l
 import { createAccuracyNavigation } from "./lib/accuracy-navigation.js";
 import { createSectionRail, SECTIONS } from "./lib/section-rail.js";
 import { computePlaystyleStats, playstylePercent, playstyleAcc, playstyleElo } from "./lib/playstyle.js";
+import { phasePerformance } from "./lib/phase-performance.js";
 import { explainMove, explanationPv } from "./lib/move-explanation.js";
 import { compareEngines, scoreText, isComparableBuild } from "./lib/engine-comparison.js";
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns, migrateModernAccuracyDesign } from "./lib/panel-designs.js";
@@ -5595,12 +5596,10 @@ function accuracyDial(value, busy, { banded = false } = {}) {
 // count, plus clock-based metrics below (think average/longest, pressure, quick, deep). Display-only;
 // never affects scoring or classification.
 function accuracyBandCategory(value) {
-  if (!Number.isFinite(value)) return null;
-  if (value >= 90) return "excellent";
-  if (value >= 80) return "good";
-  if (value >= 65) return "inacc";
-  if (value >= 50) return "mistake";
-  return "blunder";
+  // The single threshold table lives in lib/phase-performance.js (ported from upstream), so the
+  // dials, scorecards and phase rows can never drift apart — and its guard keeps a corrupt
+  // out-of-range value ("no data") instead of banding it.
+  return phasePerformance(value)?.category ?? null;
 }
 // The default (banded) overview, condensed: one score card per player carrying the score, the Elo
 // estimate and the phase line, then ONE two-sided table for the situations and the clock. Rows with no
@@ -5633,15 +5632,22 @@ function renderBandOverview(sides, stats, analyzing, phaseLine) {
     ...PHASES.map((p, i) => {
       const values = sides.map(side => S.phaseAcc?.[side]?.[p]);
       const scores = values.map(value => analyzing ? "···" : (value == null ? "—" : value.toFixed(1)));
+      // Upstream bands each phase accuracy like the scorecards do (renderPhaseReport's cells);
+      // the Elo columns stay neutral, and a missing score is never banded.
+      const bands = values.map(value => !analyzing && value != null ? accuracyBandCategory(value) : null);
       const labels = ["Opening", "Middlegame", "Endgame"];
       const elos = sides.map((side, si) => {
         const e = S.phaseElo?.[side]?.[p];
         return analyzing ? "…" : (e == null ? "—" : "≈ " + e);
       });
+      const valueCell = (text, band, right) => el("span", {
+        class: "acc-phase-value" + (right ? " right" : ""),
+        ...(band ? { "data-phase-category": band, style: { color: QUALITY[band].color } } : {}),
+      }, text);
       return el("div", { class: "acc-phase-row", "data-phase": p },
         el("span", { class: "acc-phase-label" }, labels[i]),
-        el("span", { class: "acc-phase-value" }, scores[0]),
-        el("span", { class: "acc-phase-value right" }, scores[1]),
+        valueCell(scores[0], bands[0], false),
+        valueCell(scores[1], bands[1], true),
         el("span", { class: "acc-phase-elo" }, elos[0]),
         el("span", { class: "acc-phase-elo right" }, elos[1]));
     }));
