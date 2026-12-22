@@ -14,7 +14,8 @@ import { publicGameAccuracy, sf19GameAccuracy, expectedPoints, SF19_OUTCOME } fr
 import { calibratedReview, scoringEvidenceComplete } from "./lib/calibrated-review.js";
 import { analyseCalibratedPosition } from "./lib/calibrated-search.js";
 import { isSf19Build, SF19_DEPTH } from "./lib/scoring-builds.js";
-import { moveGrade, gradeSvg } from "./lib/move-grades.js";
+import { moveGrade, gradeSvg, BADGE_APPEARANCES, BADGE_FONTS } from "./lib/move-grades.js";
+import { CATEGORY_SYMBOLS, CATEGORY_SYMBOL_OPTIONS, categoryBadgeSymbol, cleanBadgeSymbols } from "./lib/category-badges.js";
 import { gameStatistics, gamePhases } from "./lib/game-statistics.js";
 import { detectMotifs, MOTIF_TYPES } from "./lib/tactical-motifs.js";
 import { rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY } from "./lib/player-history.js";
@@ -418,6 +419,10 @@ const DEFAULT_SETTINGS = {
   // coachPlain toggles only the reply VOICE: false = the coach's special phrasing,
   // true = neutral "plain" commentary (the coach still appears and reacts on the board).
   coach: "old_soviet", coachPlain: true, engineExplanations: false,
+  // Coach-panel scored badge look (upstream's badge art, ported 2026-12-22): disc appearance,
+  // numeral font and per-category emblem overrides. Display-only — never scoring evidence, and
+  // deliberately NOT part of analysisSettingsKey (a saved review outlives a badge preference).
+  badgeAppearance: "solid", badgeFont: "spacemono", badgeSymbols: {},
   // Start with Honeywood (persisted as "maple") and bundled Cburnett pieces.
   boardTheme: "maple", pieceStyle: "image", sound: true,
   // Board frame: a decorative bezel drawn around the playing area (Visual - Board / Pieces).
@@ -525,6 +530,14 @@ function migrateEngineSettings(settings) {
   if (settings.enginePath === "sf19") settings.enginePath = "sf19lite";
   if (!isKnownEngineBuild(settings.enginePath)) settings.enginePath = DEFAULT_SETTINGS.enginePath;
   if (settings.ratingMode !== "context" && settings.ratingMode !== "moves") settings.ratingMode = DEFAULT_SETTINGS.ratingMode;
+}
+// The coach-badge keys validate the same way (upstream's normalization): an unknown appearance
+// or font falls back to the default, and badgeSymbols is rebuilt through cleanBadgeSymbols —
+// which maps undefined/garbage to {} and keeps only valid per-category entries.
+function migrateBadgeSettings(settings) {
+  if (!Object.hasOwn(BADGE_APPEARANCES, settings.badgeAppearance)) settings.badgeAppearance = DEFAULT_SETTINGS.badgeAppearance;
+  if (!Object.hasOwn(BADGE_FONTS, settings.badgeFont)) settings.badgeFont = DEFAULT_SETTINGS.badgeFont;
+  settings.badgeSymbols = cleanBadgeSymbols(settings.badgeSymbols);
 }
 // The engine panel shows up to this many candidate lines (searched on demand for the viewed position).
 const ENGINE_MAX_LINES = 4;
@@ -6971,11 +6984,11 @@ function section(title, ...children) {
   const body = el("div", { class: "set-sect-body" }, ...kids);
   return el("div", { class: "set-section" + (open ? " open" : "") }, head, body);
 }
-function seg(label, key, options, info) {
+function seg(label, key, options, info, labelOf = null) {
   return el("div", { class: "set-row" },
     setLabel(label, info),
     el("div", { class: "set-seg" },
-      ...options.map((o) => el("button", { class: S.settings[key] === o ? "on" : "", onclick: () => setSetting(key, o) }, o))),
+      ...options.map((o) => el("button", { class: S.settings[key] === o ? "on" : "", onclick: () => setSetting(key, o) }, labelOf ? labelOf(o) : o))),
   );
 }
 // Generic slider. opts: { fmt(v)→text, onChange(v) }. Updates + saves live
@@ -7340,7 +7353,7 @@ async function resetVisualSettings() {
 }
 // Review & Coach: the commentary and the character. The reset reloads the coach bank, so the default
 // personality comes back with its own voice settings.
-const REVIEW_SETTING_KEYS = ["coach", "coachPlain", "insightFont", "engineExplanations"];
+const REVIEW_SETTING_KEYS = ["coach", "coachPlain", "insightFont", "engineExplanations", "badgeAppearance", "badgeFont", "badgeSymbols"];
 async function resetReviewSettings() {
   await resetSettingKeys(REVIEW_SETTING_KEYS);
   S.coach = null;
@@ -7349,6 +7362,93 @@ async function resetReviewSettings() {
   applySettings();
   renderCoachAvatar(); renderReview();
   if (UI.settings && !UI.settings.hidden) renderSettings();
+}
+// Coach-panel badge settings (upstream's badge-settings UI, ported 2026-12-22 minus the
+// checkmate picker, the hover-label picker and the size slider — the fork's badgeScale owns
+// the MOVE LIST size, and the coach disc stays a fixed 24px). The disc itself renders in
+// renderMoveComment from these same keys, so every change here repaints the panel.
+async function setCategoryBadgeSymbol(category, symbol) {
+  if (!Object.hasOwn(CATEGORY_SYMBOL_OPTIONS, category)) return;
+  // cleanBadgeSymbols filters the pair: an invalid symbol (or the redundant book/book) maps to
+  // undefined, which removes the override and falls back to the category default.
+  const selected = cleanBadgeSymbols({ [category]: symbol })[category];
+  const symbols = { ...S.settings.badgeSymbols };
+  if (selected === undefined) delete symbols[category];
+  else symbols[category] = selected;
+  await setSetting("badgeSymbols", symbols);
+}
+function badgeSymbolPicker(category) {
+  const allowed = CATEGORY_SYMBOL_OPTIONS[category] || [];   // the fork-only `forced` has no emblems
+  const selected = categoryBadgeSymbol(category, S.settings);
+  const options = [
+    ...(category === "book" ? [] : [["numbers", "Number notation (default)"]]),
+    ...allowed.map((id) => [id, CATEGORY_SYMBOLS[id].name + (category === "book" && id === "book" ? " (default)" : "")]),
+  ];
+  const field = ddField(selected, options, async (symbol) => {
+    await setCategoryBadgeSymbol(category, symbol);
+    UI.settings?.querySelector(`[data-badge-picker="${category}"]`)?.focus({ preventScroll: true });
+  }, (id, label) => el("span", { class: "badge-symbol-choice" },
+    el("span", { class: "badge-symbol-sample", "aria-hidden": "true",
+      html: gradeSvg(category, null, categoryName(category), true, { ...S.settings, badgeSymbols: { [category]: id } }) }),
+    el("span", {}, label)));
+  field.classList.add("set-dropdown", "badge-symbol-dropdown");
+  const button = field.querySelector(".lib-dd-btn"), menu = field.querySelector(".lib-dd-menu");
+  button.dataset.badgePicker = category;
+  const currentName = options.find(([id]) => id === selected)?.[1] ?? options[0][1];
+  button.setAttribute("aria-label", categoryName(category) + " badge: " + currentName);
+  button.title = currentName;
+  button.setAttribute("aria-haspopup", "listbox");
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-label", categoryName(category) + " badge symbol");
+  menu.querySelectorAll(".lib-dd-opt").forEach((option, i) => {
+    option.dataset.symbol = options[i][0];
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", String(options[i][0] === selected));
+  });
+  return el("div", { class: "badge-symbol-row", "data-symbol-category": category },
+    el("span", { class: "badge-symbol-name" }, categoryName(category)), field);
+}
+function badgeNumberFontPicker() {
+  const options = Object.entries(BADGE_FONTS).map(([id, font]) => [id, font.name]);
+  const field = ddField(S.settings.badgeFont, options, async (id) => {
+    await setSetting("badgeFont", id);
+    UI.settings?.querySelector(".lib-dd-btn[data-setting='badgeFont']")?.focus({ preventScroll: true });
+  }, (id, label) => el("span", { class: "badge-font-choice" },
+    el("span", { class: "badge-font-name" }, label, el("small", {}, BADGE_FONTS[id].style)),
+    el("span", { class: "badge-font-sample", "aria-hidden": "true", style: { fontFamily: BADGE_FONTS[id].family } }, "9.0 6.4")));
+  field.classList.add("set-dropdown", "badge-font-dropdown");
+  const button = field.querySelector(".lib-dd-btn"), menu = field.querySelector(".lib-dd-menu");
+  button.dataset.setting = "badgeFont";
+  button.setAttribute("aria-label", "Number font: " + (BADGE_FONTS[S.settings.badgeFont]?.name || options[0][1]));
+  button.setAttribute("aria-haspopup", "listbox");
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-label", "Number font");
+  menu.querySelectorAll(".lib-dd-opt").forEach((option, index) => {
+    Object.assign(option.dataset, { setting: "badgeFont", value: options[index][0] });
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", String(options[index][0] === S.settings.badgeFont));
+  });
+  return field;
+}
+function coachBadgeSection() {
+  return el("div", { class: "badge-settings" },
+    el("div", { class: "set-row hint" }, el("span", { class: "set-note" },
+      "The scored badge beside the move in the coach panel. Every other badge keeps its static icon.")),
+    seg("Appearance", "badgeAppearance", Object.keys(BADGE_APPEARANCES),
+      "How the disc is painted: solid category colour, an ink-mineral wash, or an enamel face with a saturated rim.",
+      (id) => BADGE_APPEARANCES[id]),
+    el("div", { class: "badge-preview badge-category-grid", "aria-label": "Badge preview" },
+      ...QUALITY_ORDER.map((category) => el("div", { class: "badge-category-preview" },
+        el("span", { class: "badge-preview-item", "aria-hidden": "true",
+          html: gradeSvg(category, null, categoryName(category), true, S.settings) }),
+        el("span", {}, categoryName(category))))),
+    el("div", { class: "badge-symbol-editor" }, ...QUALITY_ORDER.map(badgeSymbolPicker)),
+    QUALITY_ORDER.some((category) => categoryBadgeSymbol(category, S.settings) === "numbers")
+      ? el("div", { class: "set-row" },
+          setLabel("Number font", "The typeface inside the disc's numeral — shown while any category uses numbers."),
+          badgeNumberFontPicker())
+      : null,
+  );
 }
 function reviewSettings() {
   return el("div", {},
@@ -7372,6 +7472,7 @@ function reviewSettings() {
       }),
       el("div", { class: "set-row hint" }, el("span", { class: "set-note" }, "Font size of the move commentary in the Insight panel.")),
     ),
+    section("Coach panel badge", coachBadgeSection()),
     el("button", { class: "set-reset", onclick: resetReviewSettings }, "Reset all Review & Coach settings"),
   );
 }
@@ -8161,6 +8262,8 @@ async function setSetting(key, value) {
   if (key === "bestArrow") renderBestArrow();
   if (key === "showThreat") renderThreatArrow();
   if (key === "engineExplanations" || key === "loaderStyle") renderReview();
+  // The coach-panel disc reads these at render time — repaint the panel so the change shows.
+  if (key === "badgeAppearance" || key === "badgeFont" || key === "badgeSymbols") renderReview();
   if (key === "loaderStyle") renderStats();
   if (key === "uiAnim" && value === false) overviewReveal.stop();
   // Propagate a launch-shortcut change to the background service worker so it can
@@ -10212,6 +10315,7 @@ async function resetLegacyZoom() {
     delete S.settings.learningTransition;
     const visualAssetsMigrated = migrateVisualAssetSettings(S.settings);
     migrateEngineSettings(S.settings);
+  migrateBadgeSettings(S.settings);
     // Panel designs: unknown or retired ids migrate to a supported choice (upstream retires the same way).
     const designsMigrated = normalizePanelDesigns(S.settings);
     // The banded overview adds overall scores to the Modern report; migrate only the uncustomized preset once.

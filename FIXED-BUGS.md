@@ -19,6 +19,38 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 7) — coach-panel badge settings UI (no shipped-code defects; the finds were in the tools)
+
+### Session record: the bug hunt came up empty on shipped code — and that was verified, not assumed
+- **What was built:** the "Coach panel badge" section (Review & Coach): appearance seg, live
+  11-category preview, per-category emblem pickers, number-font dropdown; three display-only
+  keys (`badgeAppearance`/`badgeFont`/`badgeSymbols`) with load-time validation
+  (`migrateBadgeSettings`).
+- **The hunt (shipped code):** the riskiest assumption — that a badge preference could not
+  disturb saved reviews — was checked directly: `analysisSettingsKey()` is an explicit
+  whitelist (engine build/depth/hash/skill/calibration version/annotation generation), so the
+  new keys are structurally excluded; `settingsForStorage()` spreads `S.settings`, so they
+  persist (browser-proven). The `gradeLabel` signature change (3 → 5 optional params) is
+  backward compatible for every existing caller, and with default options its behaviour is
+  byte-identical (the symbol branch only fires when an emblem is actually configured). The
+  `seg()` extension defaults to the old rendering. No defect found.
+- **The finds (tooling/tests, all fixed):** (1) the browser check's first option-click used a
+  bare `[data-symbol="numbers"]` selector, which silently hit the FIRST matching menu in the
+  panel (Brilliant's row) instead of Inaccuracy's — the check "passed" a no-op; scoped to
+  `[data-symbol-category="inacc"]` it exercises the real path (and the font assertion then
+  caught the stale emblem). (2) A test compared vm-realm objects with `deepStrictEqual`, which
+  refuses cross-realm structure matches — `structuredClone` normalises (the harness's
+  JSON-snapshot precedent exists for the same reason). (3) `setSetting` in a test needs
+  `buildUI` first (`renderReview` mounts into `UI.review`).
+- **Verification:** `tests/badge-settings-ui.test.mjs` (4) + the updated
+  `tests/settings-categories.test.mjs` section list (the new section is intended; the test
+  correctly demanded the update) + `tmp-ext-test/badge-settings-browser.mjs` — real browser:
+  Enamel turns the coach disc into the enamel disc AND persists to storage, the Wave emblem
+  changes both the preview cell and the live disc (numeral gone), Lato follows in the disc's
+  font-family, console clean. Full suite 1,117 tests / 116 suites green.
+
+---
+
 ## 2026-12-22 (slice 6) — the coach avatar covered the coach panel's score/eval
 
 ### 20. In the default (automatic) layout, the coach portrait sat ON the insight panel's head row
