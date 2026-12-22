@@ -27,6 +27,7 @@ import { createSectionRail, SECTIONS } from "./lib/section-rail.js";
 import { computePlaystyleStats, playstylePercent, playstyleAcc, playstyleElo } from "./lib/playstyle.js";
 import { phasePerformance } from "./lib/phase-performance.js";
 import { createOverviewReveal } from "./lib/overview-reveal.js";
+import { createMovePreview } from "./lib/move-preview.js";
 import { explainMove, explanationPv } from "./lib/move-explanation.js";
 import { compareEngines, scoreText, isComparableBuild } from "./lib/engine-comparison.js";
 import { PANEL_DESIGNS, panelDesign, normalizePanelDesigns, migrateModernAccuracyDesign } from "./lib/panel-designs.js";
@@ -4164,6 +4165,7 @@ function canUndoLiveMove() {
 }
 function undoLiveMove() {
   if (!canUndoLiveMove()) return;
+  movePreview.cancel();
   S.positions.pop();
   S.evals.pop();
   S.bests.pop();
@@ -5265,6 +5267,7 @@ function firstPlyForCategory(side, k) {
 let _statJump = null;
 function jumpToStatDecision(key, plies) {
   if (S.blank || S.practice || !Array.isArray(plies) || !plies.length) return;
+  movePreview.cancel();
   const unique = [...new Set(plies)].filter(ply => Number.isInteger(ply) && ply > 0 && ply <= S.total);
   if (!unique.length) return;
   const repeat = !S.analysisMode && _statJump?.positions === S.positions && _statJump.key === key && _statJump.ply === S.idx;
@@ -5389,6 +5392,37 @@ function updateQualityShares(root, sides) {
 // pass over the banded accuracy overview when a fresh review completes. renderStats guards it so
 // restored reviews open with their full results and background refinements never replay it.
 const overviewReveal = createOverviewReveal({ requestFrame: callback => requestAnimationFrame(callback), cancelFrame: id => cancelAnimationFrame(id) });
+
+// The hover move preview (ported from upstream's lib/move-preview.js): a disposable board layer
+// shows a decision's move when an insight value is hovered. The preview is decoration — any
+// pointerdown, blur, hidden tab, Escape or navigation cancels it (upstream's global guards).
+const movePreview = createMovePreview();
+document.addEventListener("pointerdown", () => movePreview.cancel(), true);
+window.addEventListener("blur", () => movePreview.cancel());
+document.addEventListener("visibilitychange", () => { if (document.hidden) movePreview.cancel(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") movePreview.cancel(); });
+
+// Hover preview for an insight's decision ply (adapted from upstream's explanationPreview):
+// the layer paints the position BEFORE the decision and slides the move played there, so the
+// real board, review state and engine data are never touched. Same shape of guards upstream
+// uses — nothing mid-analysis, and not in explore/practice/live/reorganize.
+function showMovePreview(ply, owner) {
+  const pos = S.positions?.[ply], base = S.positions?.[ply - 1];
+  const board = UI.boardWrap?.querySelector?.(".board");
+  if (!board || !pos?.from || !pos?.to || !base?.fen || !owner?.isConnected) return;
+  if (S.analyzing || S.practice || S.analysisMode || S.blank || S.live || S.layoutMode === "custom") return;
+  const cls = S.classif?.[ply];
+  movePreview.show({
+    board, squares: sqByName, makePiece,
+    makeBadge: cls && QUALITY[cls]
+      ? () => el("img", { class: "sq-badge", src: qIcon(cls), alt: categoryName(cls), draggable: "false" })
+      : undefined,
+    currentFen: base.fen, baseFen: base.fen, played: base,
+    uci: pos.from + pos.to + (pos.promotion || ""), owner,
+    onMove: playSanSound, hold: true, duration: animDuration(),
+    motion: S.settings.moveAnim !== false && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+  });
+}
 
 function renderStats() {
   const isExplore = S.meta?.explore === true;
@@ -5515,7 +5549,12 @@ function renderStats() {
     if (!plies.length) return el("span", { class: "gstat-v", title }, value);
     const side = sides[sideIndex], key = row.key + ":" + side;
     return el("button", { type: "button", class: "gstat-v gstat-jump", title: title + " Repeated clicks step through the matching moves.",
-      "aria-label": `${S.players[side].name}: ${value}. ${title}`, onclick: () => jumpToStatDecision(key, plies) }, value);
+      "aria-label": `${S.players[side].name}: ${value}. ${title}`, onclick: () => jumpToStatDecision(key, plies),
+      // Hover previews the decision's move on a disposable layer (adapted from upstream's
+      // explanationPreview); leave/cancel/release tear it down, and any navigation cancels it.
+      onpointerenter: e => showMovePreview(plies[0], e.currentTarget),
+      onpointerleave: e => movePreview.release(e.currentTarget),
+      onpointercancel: () => movePreview.cancel() }, value);
   };
   const gstats = statRows.length ? el("div", { class: "gstats", "aria-label": "Game statistics" },
     ...statRows.map(row => el("div", { class: "gstat-row", title: row.tip },
@@ -9336,6 +9375,7 @@ function mainlineNavigationLimit() {
   return Math.max(S.idx, Math.max(0, S.progress || 0), furthest);
 }
 function go(to) {
+  movePreview.cancel();
   const prev = S.idx;
   // While analysis runs, navigation stops at the furthest completed evaluation; when it is finished
   // the whole game is free.
@@ -9883,6 +9923,7 @@ function restoreImportDepth() {
   _importOriginals = null;
 }
 async function applyGame(payload) {
+  movePreview.cancel();
   libraryImport?.gameReset();
   restoreImportDepth();
   const overrides = importEngineOverrides(payload.meta);

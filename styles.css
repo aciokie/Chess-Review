@@ -458,6 +458,14 @@ button { font-family: inherit; cursor: pointer; }
    square markers AND the classification badge (has-badge=7), so the arrow is never hidden */
 .board > svg.best-arrow { position: absolute; inset: 0; width: 100%; height: 100%;
   pointer-events: none; z-index: 8; }
+/* Move-preview layer (ported from upstream's lib/move-preview.js styles): a disposable board
+   copy the insight hover previews animate on; the real board hides underneath while it runs.
+   The fork already ships .sq.anim-top / .sq.has-badge / .board{position:relative}. */
+.board.previewing-move > :not(.move-preview) { visibility: hidden; }
+.move-preview { position: absolute; inset: 0; z-index: 200; pointer-events: none;
+  display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+  background: var(--sq-light); border-radius: inherit; overflow: hidden; }
+.move-preview .sq-badge { pointer-events: none; }
 /* user-drawn arrows (yellow/orange) — placed above the best-move arrow */
 .board > svg.user-arrows { position: absolute; inset: 0; width: 100%; height: 100%;
   pointer-events: none; z-index: 9; }

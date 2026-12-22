@@ -19,6 +19,34 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 4) — move-preview port (upstream #5, display-only)
+
+### 18. A naive port would have shipped a castling preview where the king slides but the rook pops
+- **What would have gone wrong:** upstream's `slide()` reads `move.rookFrom`/`move.kingTo` —
+  fields its 960-capable chess.js attaches to castling moves. The fork's chess.js does not
+  (verified from a castling-legal position: the generated move is `{from:'e1', to:'g1',
+  piece:'k'}` — no rook fields, though the object-form O-O executes correctly and moves the
+  rook). Without an adaptation the hover preview would animate the king e1→g1 while the rook
+  teleported to f1.
+- **Fix:** the port derives the rook's slide from the king's two-square jump when the move
+  object carries no rook fields (kingside `h→f`, queenside `a→d`, on the king's rank);
+  upstream's 960 branch is kept intact, so both shapes work if the fork ever adopts upstream's
+  chess.js (Chess960 candidate #1).
+- **Verification:** `tests/move-preview.test.mjs` counts WAAPI slide calls — a castling preview
+  must animate **two** slides (king + rook) where a quiet move animates one; plus painted-layer
+  assertions (king on g1, rook on f1, origins empty, real board untouched), hold/release/unwind
+  teardown, the `motion:false` path and bad-input refusal. Real browser
+  (`tmp-ext-test/move-preview-browser.mjs`): a real nnue review → hovering an insight link opens
+  the layer with 32 pieces (the correct pre-decision FEN) → pointer leave releases → Escape
+  cancels → clean console.
+- **Audit notes (no defects found):** the fork already shipped the supporting CSS
+  (`.board{position:relative}`, `.sq.anim-top`, `.sq.has-badge`) — only the three
+  `.move-preview`/`.previewing-move` rules were missing. And an early "the fork's chess.js
+  rejects castling" scare was a probe artifact: castling is simply illegal from the start
+  position (f1/g1 still occupied).
+
+---
+
 ## 2026-12-22 (slice 3) — overview-reveal port (upstream #5, display-only)
 
 ### 17. Two defects a naive port would have shipped — caught before it landed
