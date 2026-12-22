@@ -2356,8 +2356,12 @@ function buildUI() {
   libraryImport?.destroy();
   libraryImport = createLibraryImport({el, doc: document, storage: browserAPI.storage.local, hooks: libraryImportHooks});
   const libRail = el("aside", { class: "library-rail", id: "libraryRail" },
-    el("div", { class: "lib-tab" }, icon("library"), el("span", { class: "lib-tab-txt" }, "Library")),
-    el("div", { class: "lib-panel" },
+    // A real <button> Tab stop — an enhancement over upstream's tabindex="-1": the aria-label
+    // matches the visible text, and the panel carries the id aria-controls points at.
+    el("button", { type: "button", class: "lib-tab", "aria-label": "Library", "aria-controls": "libraryPanel",
+      "aria-expanded": "false", onclick: () => setLibraryOpen(!S.libraryOpen) },
+      icon("library"), el("span", { class: "lib-tab-txt" }, "Library")),
+    el("div", { class: "lib-panel", id: "libraryPanel" },
       el("div", { class: "lib-head" }, el("h3", {}, "Your games"),
         el("button", { class: "lib-rescan", title: "Scan games for brilliant moves", onclick: async () => {
           const btn = document.querySelector(".lib-rescan");
@@ -2379,10 +2383,31 @@ function buildUI() {
         } }, "⟳ Rescan"), libraryImport.button, libCount),
       libraryImport.panel, libControls, libList),
   );
+  // Keyboard access, adapted from upstream: hover, click and focus all open the rail; Escape,
+  // pointer-leave and an outside mousedown close it; a running import keeps it open (the guard
+  // lives in setLibraryOpen). The closed panel is inert as well as visibility-hidden, so its
+  // controls leave the tab order twice over.
+  libRail.addEventListener("mouseenter", () => setLibraryOpen(true));
+  libRail.addEventListener("mouseleave", () => setLibraryOpen(false));
+  // A rerendered library card can briefly blur; close only once focus truly left the rail.
+  libRail.addEventListener("focusout", () => {
+    Promise.resolve().then(() => {
+      if (!libRail.contains(document.activeElement) && !libRail.matches(":hover")) setLibraryOpen(false);
+    });
+  });
+  libRail.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      setLibraryOpen(false, { force: true });
+      const tab = libRail.querySelector(".lib-tab");
+      if (tab) tab.focus();
+    }
+  });
   // Close any open dropdown when clicking elsewhere (a settings category menu also hides its
   // top-layer popover, or it would stay floating over the page).
   document.addEventListener("mousedown", (e) => {
     if (!e.target.closest(".lib-dd-field")) closeOpenDropdowns();
+    if (!libRail.contains(e.target)) setLibraryOpen(false);
   });
 
   // Floating "a review has not been saved" status with its retry button (see saveToLibrary).
@@ -2396,10 +2421,12 @@ function buildUI() {
     playerTop, playerBot, controls, coach: coachMount, evalbar: evalbarMount,
     review: reviewMount, movesBody, movesCount, movesFoot,
     graph: graphMount, graphFoot, stats: statsMount, engine: engineMount,
-    libRail, libControls, libList, libCount, saveStatus,
+    libRail, libControls, libList, libCount, libPanel: libRail.querySelector(".lib-panel"), saveStatus,
     sectionRail: sectionRailMount, playstyle: playstyleMount,
   };
 
+  // Establish the rail's closed state (inert panel + aria-expanded) like upstream's build does.
+  setLibraryOpen(false);
   applyLayoutMode();
   initBoardInput();
   bindBackgroundAnalysisActivity();   // any interaction pauses the warm-up engine (see schedulePanelPrecalculation)
@@ -8653,9 +8680,20 @@ async function refreshLibraryPage({render = true} = {}) {
 const cleanLibrary = (value) => (Array.isArray(value) ? value : [])
   .filter((rec) => rec && typeof rec === "object" && typeof rec.id === "string" && rec.id);
 let libraryImport = null;
-function setLibraryOpen(open) {
+// The library rail's open state, shared by the hover events, the keyboard-accessible tab button,
+// the outside-mousedown guard and the import flow (hooks.setOpen). A running import keeps the
+// library open so its games can be watched arriving — upstream's rule. `.open` drives the CSS;
+// the closed panel is inert, so its controls leave the tab order as well.
+function setLibraryOpen(open, { force = false } = {}) {
+  if (!open && !force && libraryImport?.pinned()) open = true;
+  S.libraryOpen = open;
   const rail = document.getElementById("libraryRail");
-  if (rail) rail.classList.toggle("import-pinned", !!open);
+  if (!rail) return;
+  rail.classList.toggle("open", open);
+  const panel = rail.querySelector(".lib-panel");
+  if (panel) panel.inert = !open;
+  const tab = rail.querySelector(".lib-tab");
+  if (tab) tab.setAttribute("aria-expanded", String(open));
 }
 const libraryImportHooks = {
   // The saved Engine settings, not an imported game's job-scoped profile.

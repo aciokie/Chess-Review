@@ -19,6 +19,35 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 — keyboard-accessible library rail (upstream port #6, adapted + enhanced)
+
+### 15. The library rail was mouse-only — keyboard users could not open the Library at all
+- **Broken logic:** `.lib-tab` was a plain `div` with `cursor: pointer` — not focusable, and
+  clicking it did nothing. The rail opened only through CSS `:hover` (or the import-pin class),
+  so a keyboard user had **no way** to reach the saved-games panel, and a mouse user who clicked
+  the tab got no response. Upstream had already rebuilt this component as a focusable button with
+  `aria-expanded`, Escape-to-close and an inert closed panel; the fork's rail never received that.
+- **What went wrong:** the fork's hover-only rail predates upstream's redesign and was never
+  revisited; the closed panel additionally stayed in the tab order (the separate 2026-12-20
+  visibility fix, entry #14, addressed that half).
+- **Fix (adapted from upstream, enhanced):** the tab is now a real `<button>` **Tab stop**
+  (upstream's is `tabindex="-1"` + programmatic focus — the fork's users need to Tab to it), with
+  `aria-label` matching the visible text, `aria-controls`/`aria-expanded`, and a panel `id`.
+  The import-only `setLibraryOpen(open)` became the shared open-state function with upstream's
+  guard (a running import keeps the rail open) and `{force}` semantics; hover, click, focusout,
+  Escape (close + refocus) and outside-mousedown all route through it; the `.open` class replaces
+  `import-pinned`; the closed panel is inert **and** visibility-hidden.
+- **Verification:** `tests/library-rail.test.mjs` (6 tests: button/ARIA contract, click toggle,
+  Escape + focus return, hover, outside click, import-pin guard incl. force) and the real-browser
+  check `tmp-ext-test/library-rail-browser.mjs`: an actual Tab-key walk reaches the tab at stop
+  #27 with a `solid 2px` ring, real Enter opens it (aria-expanded, panel visible, inert off),
+  real Escape closes it and returns focus, the hover path works, and the console stays clean.
+- **Harness discovery recorded in AGENTS.md:** CDP button activation needs `rawKeyDown + char +
+  keyUp` — `rawKeyDown` alone moves focus (Tab worked) but never activates a button (Enter did
+  not), which cost one false "wiring broken" diagnostic before the char event was added.
+
+---
+
 ## 2026-12-20 (polish 2) — adapting upstream UI code (focus/press states + a real tab-order bug)
 
 Context: the ask was "use upstream code in the UI updates". Upstream's tip (`6f52778a`, 2026-12-04)

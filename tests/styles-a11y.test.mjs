@@ -33,6 +33,18 @@ test('the closed library panel leaves the tab order (visibility, not just transf
   // into the invisible library controls. The closed state must hide AND delay-show.
   const closed = /\.lib-panel \{[^}]*visibility: hidden;[^}]*transition: transform \.26s[^}]*visibility 0s linear \.26s;[^}]*\}/s;
   assert.match(css, closed, 'the closed .lib-panel must be visibility:hidden with a delayed visibility transition');
-  const open = /\.library-rail:hover \.lib-panel, \.library-rail\.import-pinned \.lib-panel \{[^}]*transform: translateX\(0\); visibility: visible;/;
-  assert.match(css, open, 'hover/import-pinned must reveal the panel immediately');
+  // The open state is the `.open` class the keyboard-accessible tab button drives (hover still
+  // works as the mouse path); import pinning goes through the same state now.
+  const open = /\.library-rail:hover \.lib-panel, \.library-rail\.open \.lib-panel \{[^}]*transform: translateX\(0\); visibility: visible;/;
+  assert.match(css, open, 'hover and .open must reveal the panel immediately');
+});
+
+test('the keyboard-accessible library tab and the shared buttons keep their rings', () => {
+  // The tab is a real <button> Tab stop (adapted from upstream): font reset, a visible ring,
+  // and it reappears when focused while the rail is open.
+  assert.match(css, /\.lib-tab \{[^}]*font: inherit;/s, 'the tab button must inherit the page font');
+  assert.match(css, /\.lib-tab:focus-visible \{ outline: 2px solid var\(--accent\); outline-offset: 2px; \}/);
+  assert.match(css, /\.library-rail\.open \.lib-tab:focus-visible \{ opacity: 1; \}/);
+  // Upstream's remaining shared-component rings (lc-open is upstream-only and has no fork target).
+  assert.match(css, /\.lc-fav:focus-visible, \.engine-line:focus-visible \{ outline: 2px solid var\(--accent\); outline-offset: 2px; \}/);
 });
