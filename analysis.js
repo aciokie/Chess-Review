@@ -1130,6 +1130,13 @@ function buildPositions(pgn) {
   // No moves → keep whatever position the PGN set up (a [FEN] header for a pasted FEN), not the
   // standard start. With moves, the start is the position before the first one.
   const startFen = moves.length ? moves[0].before : c.fen();
+  // The header check above cannot see a headerless 960 game ([SetUp]/[FEN] with nonstandard
+  // castling rooks) — the 960-capable chess.js now parses it cleanly instead of failing. The
+  // STARTING position is the authority (a 960 game can lose all castling rights mid-game and
+  // report standard at the end), so refuse there with the same message the header produces.
+  if (new Chess(startFen).isChess960()) {
+    throw new Error("This game is a Chess960 game. Only standard chess can be reviewed.");
+  }
   
   // Replay the game move by move to track draw conditions at each position.
   // This correctly detects threefold repetition, 50-move rule, etc.

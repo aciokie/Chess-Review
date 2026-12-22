@@ -19,6 +19,68 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 5) — upstream chess.js adoption (960-capable) + the en-passant landmine
+
+### 19. `put()`/`remove()` wiped a legal en-passant square every time (pre-existing, inherited from upstream lineage)
+- **What was broken:** `_updateEnPassantSquare` (called by `put()` and `remove()`) cleared the
+  ep square on EVERY invocation, so an unrelated board edit silently deleted a legal en-passant
+  capture. Proven: `4k3/8/8/3Pp3/8/8/8/4K3 w - e6 0 1` offers `dxe6`; after `put(N, h3)` the
+  capture and the FEN ep field were both gone.
+- **Root cause / how it hid:** two independent faults. (a) The occupancy checks compared squares
+  against `null`, but this library represents empty squares as `undefined` (`delete` / `new
+  Array(128)`) — `undefined !== null` is always true, so the "must be occupied/empty" clauses
+  always fired. (b) The direction constants pointed the pawn-occupancy check at the push's
+  DEPARTURE square (always empty after a double push) instead of the landing square `fen()`
+  validates. It hid because the move pipeline never calls the function — only `put()`/`remove()`
+  do — and the fork's only `put()` caller (`lib/learning/content.js` `setup()`) calls `clear()`
+  first, leaving `_epSquare` EMPTY. The bug is byte-identical in the fork's base chess.js and in
+  upstream's, so it predates the adoption; it was found by the mandatory bug hunt while
+  verifying the adoption, not by a failing test (no fork test exercised ep through put/remove).
+- **Fix:** rewrote the check to the geometry `fen()` already proves correct (landing square =
+  `ep ± 16` toward the side to move's own back rank; the double-pushed pawn must still sit there;
+  a pawn of the side to move must stand beside it; ep square itself must be empty) with plain
+  truthiness instead of `null` comparisons. The adopted chess.js is otherwise upstream's file
+  byte-for-byte (clean `git checkout upstream/main -- lib/chess.js`; the fork had not touched it
+  since the base).
+- **Verification:** `tests/chess960-chessjs.test.mjs` — legal ep survives `put()`, stale ep dies
+  on `remove()`, un-capturable ep dies on `put()`; plus the suite's full 1,105 tests and a real
+  browser review on the adopted library (nnue review + move-preview hover, clean console).
+- **Adoption verification (the owner's "use the engine, I don't want any mistakes" rule):**
+  `tmp-ext-test/chess960-oracle.mjs` replayed real Stockfish 19 against the library in both
+  directions — SF played 120 plies from the standard start and 120 from a genuine 960 start
+  (every bestmove legal in chess.js; castles carry `rookFrom/kingTo/rookTo` and land king+rook
+  correctly; every chess.js FEN reparses identically and feeds back to SF), and chess.js played
+  80 random 960 plies with SF's depth-1 bestmove inside its legal set at every position. The
+  960 castle UCI shape (king-takes-rook) is pinned by Stockfish's own `UCIEngine::move` source
+  (standard mode remaps `to` to the g/c file; 960 mode prints the rook square) and by unit tests
+  accepting both input shapes.
+
+### INCIDENT (not a code bug) — three false alarms, all caught by the verification discipline
+- While probing the adoption I "found" three library bugs that were all MY bad test inputs:
+  Shredder-FEN castling letters written as *pieces* (`RABGKBR1` — `A`/`G` are not pieces),
+  display-oriented rank order forgotten in hand-built FENs (a "legal ep" position that actually
+  had the capturing pawn two ranks away, and a 9-rank `4K1R2`), and an assertion using
+  `startsWith('O-O')` — which `'O-O-O'` also matches. In every case the library was right and the
+  probe was wrong; the engine-oracle and the FENE validator caught each one before any shipped
+  code changed. Recorded because the lesson is the workflow: on legality-critical code, verify
+  probes against an authority (the engine, `validateFen`, `get()`) before believing a failure.
+- Two scratch-tool bugs in the same session (the oracle client awaited Stockfish's silent
+  `position`/`setoption` commands and deadlocked; it also replayed the move history on top of the
+  current FEN) hung/derailed the first oracle runs. Both fixed in the scratch harness; no shipped
+  code involved.
+
+### Hardening shipped with the adoption
+- `buildPositions` (analysis.js) now refuses a **headerless** Chess960 start: the `[Variant]`
+  header check cannot see a 960 game that arrives as `[SetUp]/[FEN]`, and the 960-capable chess.js
+  parses it cleanly where the old library failed. The gate checks `isChess960()` on the STARTING
+  position (a 960 game can lose all castling rights mid-game and report standard at the end) and
+  throws the same message the header produces. Locked by `tests/chess960-chessjs.test.mjs`.
+- The move-preview castling derivation (slice 4's fork adaptation) became dead code once the
+  adopted chess.js attaches `rookFrom`/`kingTo`/`rookTo` to every castle — removed, with the
+  two-slide lock kept in `tests/move-preview.test.mjs`.
+
+---
+
 ## 2026-12-22 (slice 4) — move-preview port (upstream #5, display-only)
 
 ### 18. A naive port would have shipped a castling preview where the king slides but the rook pops

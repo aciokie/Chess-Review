@@ -1,9 +1,9 @@
 // The hover move preview (ported from upstream's lib/move-preview.js). Unit level: a jsdom
 // board, a makePiece whose imgs stub WAAPI `animate` (so slides are countable), and injected
 // timers (the module takes them) drive the animation chain deterministically. The castling
-// adaptation is the fork's reason to own this file: upstream's chess.js reports rookFrom/kingTo,
-// ours does not, so the module derives the rook's slide — without the adaptation a castled
-// preview animates ONE piece (the king) while the rook pops into place.
+// case stays locked here: a castle must animate TWO slides (king + rook) — the adopted
+// 960-capable chess.js attaches rookFrom/kingTo/rookTo that drive it (its own contract is
+// locked by tests/chess960-chessjs.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
