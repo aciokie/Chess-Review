@@ -19,6 +19,56 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 14) — the settings panel translates; the dead settings catalog; the /variants/ closure
+
+### 27. The ported settings catalogs were dead weight — the whole settings panel stayed English in all 15 languages
+- **What was broken:** the previous localization slice ported the per-language settings catalogs
+  (`lib/i18n/messages/<id>.js`) verbatim and declared the settings UI "wired" — but the fork's
+  settings panel rendered **zero** of their translations. Two independent gaps stacked: (1) the
+  fork never ported upstream's `settingsText()` render-time helper, so the catalogs' `text`
+  tables had no consumer anywhere in the codebase; (2) `lib/i18n/workspace.js` excluded `#settings`
+  from the live DOM translator (upstream's rule, because upstream translates that panel at render
+  time and the two mechanisms would fight). Net effect: every settings string — including the
+  fork's own new badge-settings and Dopamine copy — was English-only, silently, because the
+  English fallback makes a dead translation pipeline indistinguishable from a working one.
+- **How it hid:** the catalogs load without error (they're valid), the panel works without
+  error (English is the fallback), and the browser proofs at the time asserted the TOP-BAR
+  labels ("Settings" → "Einstellungen") — which live outside `#settings` — not the panel's
+  contents. A port can be "verbatim" and inert at the same time.
+- **Fix:** make the fork's single proven mechanism cover the panel. (1) Lifted `#settings` from
+  the `EXCLUDED` selector in `lib/i18n/workspace.js` — a deliberate, commented fork deviation
+  (the fight upstream avoids cannot happen here: there is no render-time mechanism to fight).
+  (2) Added a `# Fork settings slice` to `lib/i18n/workspace-messages.js`: 40 rows × 15 languages
+  covering the Review & Coach category (section titles, row labels, options, hints, reset button)
+  and the settings category picker (names + descriptions + the dynamic region aria-labels).
+  Existing rows ("Coach", "Insights", "Engine", "Settings", "Engine explanations") now fire in
+  the panel for free. The pipeline (byte-exact source extraction → validation → row build) is
+  `tmp-ext-test/extract-settings-strings.mjs` + `build-settings-rows.mjs`, reusable for the
+  follow-up category batches.
+- **Deliberate non-goals (documented, not oversights):** move-grade names stay English (the
+  catalog's own rule, test-locked); font names are proper nouns; emblem names / font style words
+  and the dynamic aria-label composites ("Brilliant badge: …") are follow-up batches (global-row
+  polysemy risk + low value); the other four categories' strings are follow-up batches.
+- **Verification:** `tests/i18n.test.mjs` 10/10 (shape locks: 16 columns, no grade-name rows);
+  600/600 lookups resolve through the real parser (`tmp-ext-test/check-new-rows.mjs`); full suite
+  1224/1224 (the exclusion lift breaks nothing — the language-setting tests run in English, which
+  never translates); **real-browser proof** (`tmp-ext-test/settings-language-browser.mjs`): boot
+  German → gear aria-label "Einstellungen", picker "Visuell/Analyse & Coach/Engine/Sound/
+  Entwicklerwerkzeuge", sections "Analysemodus/Coach/Einblicke/Coach-Panel-Abzeichen", labels
+  and options German, grade names still English in the badge preview, the Dopamine segment takes
+  the setting, sections toggle, clearing the language restores English, clean console.
+
+### The /variants/ URL follow-up: closed as investigated-no-action (no bug existed)
+- The ledger carried "content scripts do not match `/variants/` URLs" as a Chess960 follow-up.
+  The live archive API disproves the premise: chess.com serves 960 games at the ordinary
+  `/game/live/<id>` URL (`rules: "chess960"` is metadata, not a path — e.g.
+  `game/live/190108698211`), which `GAME_ID_RE` and the manifest already match; `/variants/chess960`
+  is the id-less hub page. Verified end-to-end through the real parser. The 960 preview card
+  remains a (honest) refusal by name — `PREVIEW_UNSUPPORTED` — never a wrong score. Lesson filed
+  in the ledger: check the platform's actual behavior before "fixing" a documented gap.
+
+---
+
 ## 2026-12-22 (slice 13) — Lichess labels wired, the late-button source clobber, the deadline-stop exit-1 flake
 
 ### 26. A deadline stop could exit 1 instead of its promised 0 — a late engine-death rejection went unhandled under extreme load

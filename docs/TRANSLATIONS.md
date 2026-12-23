@@ -13,34 +13,40 @@ popup**, the **analysis workspace + settings UI**, the **toolbar tooltip** and t
 ported/wired:
 
 - wiring the **Progress page**, upstream's first-choice **notice card** (the "translations
-  are new — help us" card shown once per language), and catalog rows for strings the fork
-  added after the upstream port (badge settings, Dopamine, the archive, the tour — they fall
-  back to English until rows exist; `tests/i18n.test.mjs` locks the row shapes). The fork's
-  preview-card copy (its REASONS strings, "Game review preview", …) diverged from upstream's
-  card and needs its own rows before those translate. One more small gap: the Lichess
-  button's failure-**title** tooltip (`btn.title`, only on the rare "extension didn't
-  confirm" path) stays English — the fork's controller has no title-source tracking (the
-  chess.com side has no titles at all).
+  are new — help us" card shown once per language), and the **remaining settings-row batches**
+  (the Visual / Engine / Sound / Developer categories' contents — the Review & Coach category
+  and the category picker are done, see below; also the archive, the tour, the badge-symbol
+  emblem names — `tests/i18n.test.mjs` locks the row shapes). The fork's preview-card copy
+  (its REASONS strings, "Game review preview", …) diverged from upstream's card and needs its
+  own rows before those translate. One more small gap: the Lichess button's failure-**title**
+  tooltip (`btn.title`, only on the rare "extension didn't confirm" path) stays English — the
+  fork's controller has no title-source tracking (the chess.com side has no titles at all).
 
-  **Rows-batch scoping (2026-12-22, for the next session):** the catalog is a `String.raw`
-  block of pipe-separated 16-column rows (English source first; an empty cell falls back to
-  English; `#` comments), and a `# Fork toolbar-popup slice` section already carries 32
-  complete fork-only rows — new fork rows follow that pattern. `lib/i18n/workspace.js`
-  translates **text nodes AND attributes** (`title`, `aria-label`, `placeholder`, `alt`,
-  `aria-description`), so attribute copy needs rows too. Inventory so far — badge settings
-  (`analysis.js` ~7452-7566): the hint, "Appearance" + the BADGE_APPEARANCES names and their
-  descriptions, "Badge preview", "Number notation (default)", the CATEGORY_SYMBOLS emblem
-  names + " (default)", "Number font" + its note + the BADGE_FONTS names/style descriptions
-  (font NAMES are proper nouns — do not translate them; the style words are the translatable
-  part), the "Checkmate" picker label + CHECKMATE_BADGES names, and the aria-labels
-  ("… badge: …", "… badge symbol", "Number font", "Checkmate marker"). Traps: move-grade
-  names (Brilliant…Blunder) must NEVER become rows; the source column must byte-match the
-  rendered text (em dash vs hyphen, `…` vs `...`, `’` vs `'`). The tour
-  (`lib/learning-announcement.js`) is only 5 strings (2 step titles, 2 step texts, "Got it")
-  but LOW impact — a fresh install has no saved language yet, so the tour shows in English
-  anyway; do it last or skip. The dynamic dots aria-label (`Step 1 of 2`) would need
-  placeholder machinery — skip it. Dopamine/review-mode and archive strings still need their
-  inventory pass.
+  **The settings panel is translated (2026-12-22, slice 14 — FIXED-BUGS #27).** The fork never
+  ported upstream's render-time `settingsText()` (so the settings catalogs' `text` tables had no
+  consumer), and `lib/i18n/workspace.js` excluded `#settings` from the live DOM pass — the whole
+  panel was English-only in all 15 languages. The fix lifts `#settings` from `EXCLUDED` (a
+  commented fork deviation — the render-time fight upstream avoids cannot happen without
+  `settingsText`) and adds a `# Fork settings slice` to `lib/i18n/workspace-messages.js`: 40 rows
+  × 15 languages covering the **Review & Coach category** (section titles, row labels, options,
+  hints, reset) and the **settings category picker** (names, descriptions, region aria-labels).
+  Existing rows ("Coach", "Insights", "Engine", "Settings", "Engine explanations") fire in the
+  panel for free. Browser-proven: boot German → picker/sections/labels/options German, grade
+  names still English, controls work, clearing restores English.
+
+  **Remaining row batches (same playbook):** the Visual / Engine / Sound / Developer categories'
+  own strings (the picker is done; their contents are not), the badge-symbol emblem names and
+  font style words (picker-internal; global-row polysemy risk — check each word's other render
+  contexts first; font NAMES are proper nouns, never rows), the dynamic aria-label composites
+  ("Brilliant badge: …" — would need template machinery), the archive/blank-workspace strings,
+  the preview-card copy, and the tour (5 strings, LOW impact — a fresh install has no saved
+  language yet). Reusable pipeline: `tmp-ext-test/extract-settings-strings.mjs` (byte-exact
+  source verification) → `build-settings-rows.mjs` (validated 16-column row build; fr/it/tr get
+  the typographic apostrophe) → `check-new-rows.mjs` (600-lookup parse check). Traps that still
+  apply: move-grade names must NEVER become rows (test-locked); sources must byte-match the
+  rendered text (em dash vs hyphen, `…` vs `...`, `’` vs `'`); rows are GLOBAL to the translated
+  zone — a common word translates everywhere it renders, so verify each candidate's other
+  contexts first.
 
 Wired 2026-12-22: the settings catalogs (`lib/i18n/messages/<id>.js`, upstream's verbatim —
 the placeholders are gone), the **engine-explanation phrasebooks** (`lib/i18n/explanations/<id>.js`
