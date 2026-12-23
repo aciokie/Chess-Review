@@ -10,6 +10,8 @@ import { createReviewEffects } from "./lib/review-effects.js";
 import { mountLearningAnnouncement } from "./lib/learning-announcement.js";
 import { assertReviewableVariant, gameVariant } from "./lib/variant.js";
 import { createReviewArchive } from "./lib/review-archive.js";
+import { createTranslator, loadLanguage, LANGUAGES, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, isSupportedLanguage } from "./lib/i18n/index.js";
+import { createWorkspaceLocalization } from "./lib/i18n/workspace.js";
 import { NativeEngine, nativeMessagingSupported, probeNativeHost, NATIVE_SCORING_CAPABILITY } from "./engine/native.js";
 import { flagCodeForCountryId, countryNameForId } from "./flags.js";
 import { browserAPI } from "./browser-compat.js";
@@ -2334,6 +2336,7 @@ function buildUI() {
       el("button", { class: "icon-btn", "aria-label": "Share game (copy link)", onclick: shareGame }, icon("share")),
       el("button", { class: "icon-btn", "aria-label": "Credits & attributions", onclick: openCredits }, icon("info")),
       el("button", { class: "icon-btn", "aria-label": "Settings", onclick: toggleSettings }, icon("gear")),
+      languageToggle(),
     ),
   );
 
@@ -7559,6 +7562,143 @@ function coachBadgeSection() {
       : null,
   );
 }
+/* ---------------- Interface language (upstream's, wired 2026-12-22) ----------------
+   The flag beside Settings shows the interface language and opens the list of languages.
+   Choosing applies at once — the game, analysis and layout stay exactly as they are — and
+   saves the choice under its own key (LANGUAGE_STORAGE_KEY, never inside settings, so
+   "Reset all …" buttons cannot touch it). The popup's picker writes the same key and every
+   open tab follows via storage.onChanged. The browser's language is never used to guess
+   one. Upstream's first-choice notice card is NOT ported (documented follow-up). */
+let i18n = createTranslator(DEFAULT_LANGUAGE);
+let workspaceLocalization = null;
+function currentLanguage() {
+  return LANGUAGES.find(language => language.id === i18n.language) || LANGUAGES.find(language => language.id === DEFAULT_LANGUAGE);
+}
+function languageToggle() {
+  const button = el("button", { type: "button", class: "icon-btn lang-toggle", "data-language-toggle": "",
+    "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "languageMenu", translate: "no",
+    onclick: event => { event.stopPropagation(); UI.languageMenu ? closeLanguageMenu() : openLanguageMenu(); } },
+    el("img", { class: "lang-toggle-flag", alt: "", width: 22, height: 16, draggable: "false" }));
+  updateLanguageToggle(button);
+  return button;
+}
+function updateLanguageToggle(button = document.querySelector("[data-language-toggle]")) {
+  if (!button) return;
+  const language = currentLanguage();
+  button.querySelector("img").setAttribute("src", "flags/" + language.flag + ".svg");
+  button.setAttribute("aria-label", i18n.t("language.settings.title") + ": " + language.nativeName);
+}
+function languageMenu() {
+  const options = LANGUAGES.map(language => {
+    const checked = language.id === i18n.language, alt = i18n.t("language.name." + language.id);
+    return el("button", { type: "button", class: "lang-option", role: "menuitemradio",
+      "aria-checked": String(checked), tabindex: "-1", "data-language": language.id,
+      // Pressing keeps focus where it was, so no language is ever focused for the arrow keys.
+      onmousedown: event => event.preventDefault(),
+      onclick: event => {
+        event.stopPropagation(); document.activeElement?.blur();
+        chooseUiLanguage(language.id).then(() => closeLanguageMenu());
+      } },
+      el("img", { class: "lang-option-flag", src: "flags/" + language.flag + ".svg", alt: "", width: 24, height: 18, draggable: "false" }),
+      el("span", { class: "lang-option-names" },
+        el("span", { class: "lang-option-native", lang: language.id, translate: "no" }, language.nativeName),
+        alt !== language.nativeName ? el("span", { class: "lang-option-alt", translate: "no" }, alt) : null),
+      el("span", { class: "lang-option-check", "aria-hidden": "true" }, checked ? "✓" : ""));
+  });
+  return el("div", { class: "lang-menu", id: "languageMenu", role: "menu", lang: i18n.language,
+    "aria-label": i18n.t("language.settings.title") }, ...options);
+}
+// A language is chosen only by pressing it with the mouse. The list never takes
+// keyboard focus, so the arrow keys keep moving through the game (see languageMenuKey).
+function openLanguageMenu() {
+  const button = document.querySelector("[data-language-toggle]");
+  if (!button) return;
+  closeLanguageMenu(); closeOpenDropdowns(); closeArrowColorPicker();
+  // Only one top-bar popover at a time: the language list replaces an open Settings panel.
+  if (UI.settings && !UI.settings.hidden) UI.settings.hidden = true;
+  const menu = languageMenu();
+  (button.closest(".app") || document.body).append(menu);
+  UI.languageMenu = menu;
+  button.setAttribute("aria-expanded", "true");
+  positionLanguageMenu();
+  menu.querySelector('[aria-checked="true"]')?.scrollIntoView?.({ block: "nearest" });
+}
+function closeLanguageMenu({ focus = false } = {}) {
+  if (!UI.languageMenu) return;
+  UI.languageMenu.remove();
+  UI.languageMenu = null;
+  const button = document.querySelector("[data-language-toggle]");
+  button?.setAttribute("aria-expanded", "false");
+  if (focus) button?.focus({ preventScroll: true });
+}
+// The list hangs below the flag, its right edge on the flag's right edge, and
+// scrolls when the window is too short to show every language.
+function languagePopupTop(button) {
+  return (button.closest(".topbar") || button).getBoundingClientRect().bottom + 12;
+}
+function positionLanguageMenu() {
+  const menu = UI.languageMenu, button = document.querySelector("[data-language-toggle]");
+  if (!menu || !button) return;
+  const rect = button.getBoundingClientRect(), top = languagePopupTop(button);
+  menu.style.top = top + "px";
+  menu.style.right = Math.max(8, window.innerWidth - rect.right) + "px";
+  menu.style.maxHeight = Math.max(120, window.innerHeight - top - 8) + "px";
+}
+// While the list is open, Escape closes it and the game keys close it and then do
+// what they always do. Returns true when the key is used up here.
+const GAME_NAVIGATION_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
+function languageMenuKey(event) {
+  if (!UI.languageMenu) return false;
+  if (event.key === "Escape") { event.preventDefault(); closeLanguageMenu(); return true; }
+  if (event.key === "Tab" || GAME_NAVIGATION_KEYS.includes(event.key)) closeLanguageMenu();
+  return false;
+}
+// Switch the interface language in place. A language whose catalog is not loaded
+// shows English. (Upstream also refreshes the profile workspace and the settings
+// button's label here — neither exists in this fork yet.)
+function applyUiLanguage(id) {
+  const next = isSupportedLanguage(id) ? createTranslator(id).language : DEFAULT_LANGUAGE;
+  if (next === i18n.language) return false;
+  i18n = createTranslator(next);
+  if (i18n.hasWorkspace) workspaceLocalization ||= createWorkspaceLocalization(document.body);
+  if (workspaceLocalization) {
+    workspaceLocalization.setLanguage(i18n);
+    placeSectionRail();   // the rail's labels come from the catalog too
+  }
+  updateLanguageToggle();
+  // A list left open (a language followed from another tab) is written again in place.
+  if (UI.languageMenu) { const scroll = UI.languageMenu.scrollTop; openLanguageMenu(); if (UI.languageMenu) UI.languageMenu.scrollTop = scroll; }
+  // Engine explanations are worded in the language, so the shown one is written again.
+  if (UI.review && S.positions?.length) renderReview();
+  hideQTip();
+  if (UI.settings && !UI.settings.hidden) renderSettings();
+  return true;
+}
+// Loads the catalog, then switches. Resolves false (and stays English) when the
+// catalog cannot be loaded; it never throws, so startup always continues.
+// Only the latest request applies when choices arrive faster than catalogs load.
+let uiLanguageRequest = 0;
+async function loadUiLanguage(id) {
+  const request = ++uiLanguageRequest;
+  const loaded = isSupportedLanguage(id) && await loadLanguage(id);
+  if (request !== uiLanguageRequest) return false;
+  applyUiLanguage(loaded ? id : DEFAULT_LANGUAGE);
+  return loaded;
+}
+async function chooseUiLanguage(id) {
+  if (!isSupportedLanguage(id)) return false;
+  if (!await loadUiLanguage(id)) return false;
+  try { await browserAPI.storage.local.set({ [LANGUAGE_STORAGE_KEY]: id }); }
+  catch (error) { console.warn("[Chess Review] language choice could not be saved:", error); }
+  return true;
+}
+// The popup's picker (and any other tab) writes the same key — every open tab follows.
+function languageStorageChanged(changes, area) {
+  if (area && area !== "local") return;
+  const change = changes?.[LANGUAGE_STORAGE_KEY];
+  if (!change || !isSupportedLanguage(change.newValue)) return;
+  return loadUiLanguage(change.newValue);
+}
 function reviewSettings() {
   return el("div", {},
     section("Review mode",
@@ -9703,6 +9843,7 @@ function toggleAuto() {
 }
 document.addEventListener("keydown", (e) => {
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (languageMenuKey(e)) return;   // language list open: Escape closes it; nav keys close it and then navigate
   if (promoPicker && promotionKey(e)) return;   // promotion panel open: Q/N/R/B pick, Esc cancels
   // During practice the only shortcut is Escape to exit; nav keys are disabled.
   if (S.practice) { if (e.key === "Escape") exitPractice(); return; }
@@ -10464,12 +10605,16 @@ async function resetLegacyZoom() {
     // them in parallel and don't block the first paint on them — buildUI() can run as soon as the
     // job and settings are in, while the book is still downloading.
     const dataReady = Promise.all([loadBook(), loadCalibration()]);
-    const [loadedPayload, store] = await Promise.all([loadJob(), browserAPI.storage.local.get(["settings", "username", "layout", "layoutMode", "layoutVersion", "library", PLAYER_HISTORY_KEY])]);
+    const [loadedPayload, store] = await Promise.all([loadJob(), browserAPI.storage.local.get(["settings", "username", "layout", "layoutMode", "layoutVersion", "library", PLAYER_HISTORY_KEY, LANGUAGE_STORAGE_KEY])]);
     // The identity resolver below may stamp the payload, so it is reassignable.
     let payload = loadedPayload;
     // No job → the blank workspace (the review archive's home); the game-specific identity work
     // below is skipped for it.
     S.blank = payload.source === "blank";
+    // English unless the person chose another language (the popup's picker or the top-bar
+    // flag). The browser's language is never used to guess one.
+    const savedLanguage = isSupportedLanguage(store[LANGUAGE_STORAGE_KEY]) ? store[LANGUAGE_STORAGE_KEY] : null;
+    if (savedLanguage && savedLanguage !== DEFAULT_LANGUAGE) await loadUiLanguage(savedLanguage);
     await refreshLibraryPage({render: false});
     S.settings = { ...DEFAULT_SETTINGS, ...(store.settings || {}) };
     delete S.settings.learningTransition;
@@ -10580,6 +10725,8 @@ async function resetLegacyZoom() {
         || libraryRepository().isOwnRevision(changes[LIBRARY_REVISION_KEY].newValue)) return;
       refreshLibraryPage().catch(error => console.warn("[Chess Review] library refresh failed", error));
     });
+    // A language chosen in the popup (or another tab) applies here without a reload.
+    if (!VIEWPORT_PREVIEW) browserAPI.storage.onChanged?.addListener(languageStorageChanged);
     if (S.blank) showBlankWorkspace();
     else await applyGame(payload);
     // Two-phase load: now that initialization succeeded, remove the job data so it doesn't accumulate.

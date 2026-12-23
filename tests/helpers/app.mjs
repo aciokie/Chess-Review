@@ -15,6 +15,8 @@ import { CHECKMATE_BADGES, checkmateBadgeSvg, matedKingSquare, mateMark } from '
 import { createReviewEffects } from '../../lib/review-effects.js';
 import { assertReviewableVariant, gameVariant } from '../../lib/variant.js';
 import { createReviewArchive } from '../../lib/review-archive.js';
+import { createTranslator, loadLanguage, LANGUAGES, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, isSupportedLanguage } from '../../lib/i18n/index.js';
+import { createWorkspaceLocalization } from '../../lib/i18n/workspace.js';
 import { rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY } from '../../lib/player-history.js';
 import { identityForGame } from '../../lib/identity.js';
 import { libraryFlip } from '../../lib/library-seat.js';
@@ -72,6 +74,7 @@ BADGE_APPEARANCES, BADGE_FONTS, CATEGORY_SYMBOLS, CATEGORY_SYMBOL_OPTIONS, categ
      LIBRARY_LIMIT: 1000, ANALYSIS_CACHE_LIMIT: 1000,
     CHECKMATE_BADGES, checkmateBadgeSvg, matedKingSquare, mateMark, createReviewEffects,
 assertReviewableVariant, gameVariant, createReviewArchive,
+createTranslator, loadLanguage, LANGUAGES, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, isSupportedLanguage, createWorkspaceLocalization,
     rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY, identityForGame, libraryFlip,
     fullHdReferenceLayout, panelScale, panelGroupBounds, scalePanelGroup, movePanelGroup, createAccuracyNavigation,
     createSectionRail,

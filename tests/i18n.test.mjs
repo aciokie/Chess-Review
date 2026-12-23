@@ -57,8 +57,10 @@ test('workspace() translates exact rows, templates and preserves surrounding whi
   // Uncovered text stays English — the fallback that makes partial coverage safe.
   assert.equal(fr.workspace('Some string the catalog never had'), 'Some string the catalog never had');
   assert.equal(fr.workspace('12345'), '12345');
-  // The settings catalogs are not ported in this fork yet: text() still returns the source.
-  assert.equal(fr.text('Reset layout'), 'Reset layout');
+  // The settings catalogs were ported 2026-12-22: text() resolves real translations, and a row
+  // no catalog covers still falls back to its English source.
+  assert.equal(fr.text('Reset layout'), 'Réinitialiser la disposition');
+  assert.equal(fr.text('Some string no catalog ever had'), 'Some string no catalog ever had');
 });
 
 test('an unloaded language gives the English translator', async () => {

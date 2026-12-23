@@ -6,20 +6,23 @@ footer; the choice is stored under its own `language` key — never inside `sett
 "Reset all …" buttons and release resets cannot touch it. The browser's language is never
 used to guess one, and there is no first-use prompt.
 
-**Fork port status.** The engine and the workspace catalog are ported; only the **toolbar
-popup** is wired so far (the first slice). Not yet ported/wired:
+**Fork port status.** The engine, the workspace catalog and the **settings catalogs** are
+ported; the **toolbar popup** and the **analysis workspace + settings UI** are wired. Still
+not ported/wired:
 
-- the per-language **settings catalogs**: `lib/i18n/messages/<id>.js` exists for all 16
-  languages but is an **empty placeholder** until the settings slice ports the strings (every
-  settings string falls back to its English source meanwhile). Do not delete a placeholder:
-  the dynamic import in `lib/i18n/index.js` is lenient (a missing file leaves settings on
-  English instead of disabling the language), but a truly missing file makes the browser log a
-  failed resource (`ERR_FILE_NOT_FOUND`) on every language switch,
 - the **engine-explanation phrasebooks** (`lib/i18n/explanations/<id>.js`; the translator
   exposes `explanations: null` until they land and `lib/move-explanation.js` stays English),
-- `lib/i18n/site-labels.js` (the in-page review buttons), and wiring the **analysis
-  workspace, settings UI and Progress page** (the pattern to copy is `popup.js`:
-  `createWorkspaceLocalization(root)` + `setLanguage(createTranslator(id))`).
+- `lib/i18n/site-labels.js` (the in-page review buttons), wiring the **Progress page**,
+  upstream's first-choice **notice card** (the "translations are new — help us" card shown
+  once per language), and catalog rows for strings the fork added after the upstream port
+  (badge settings, Dopamine, the archive, the tour — they fall back to English until rows
+  exist; `tests/i18n.test.mjs` locks the row shapes).
+
+Wired 2026-12-22: the settings catalogs (`lib/i18n/messages/<id>.js`, upstream's verbatim —
+the placeholders are gone) and the **analysis page**: the flag toggle beside Settings opens
+the 16-language list, choosing applies in place (the game and layout stay exactly as they
+are), startup loads the saved choice, and `storage.onChanged` follows the popup's picker
+across tabs. The choice lives under its own `language` key — never inside `settings`.
 
 Strings a catalog does not cover fall back to English — a half-covered page still works;
 it just shows English for the missing rows.
