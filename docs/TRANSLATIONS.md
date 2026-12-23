@@ -6,12 +6,10 @@ footer; the choice is stored under its own `language` key — never inside `sett
 "Reset all …" buttons and release resets cannot touch it. The browser's language is never
 used to guess one, and there is no first-use prompt.
 
-**Fork port status.** The engine, the workspace catalog and the **settings catalogs** are
-ported; the **toolbar popup** and the **analysis workspace + settings UI** are wired. Still
-not ported/wired:
+**Fork port status.** The engine, the workspace catalog, the **settings catalogs** and the
+**engine-explanation phrasebooks** are ported; the **toolbar popup** and the **analysis
+workspace + settings UI** are wired. Still not ported/wired:
 
-- the **engine-explanation phrasebooks** (`lib/i18n/explanations/<id>.js`; the translator
-  exposes `explanations: null` until they land and `lib/move-explanation.js` stays English),
 - `lib/i18n/site-labels.js` (the in-page review buttons), wiring the **Progress page**,
   upstream's first-choice **notice card** (the "translations are new — help us" card shown
   once per language), and catalog rows for strings the fork added after the upstream port
@@ -19,7 +17,9 @@ not ported/wired:
   exist; `tests/i18n.test.mjs` locks the row shapes).
 
 Wired 2026-12-22: the settings catalogs (`lib/i18n/messages/<id>.js`, upstream's verbatim —
-the placeholders are gone) and the **analysis page**: the flag toggle beside Settings opens
+the placeholders are gone), the **engine-explanation phrasebooks** (`lib/i18n/explanations/<id>.js`
++ `shared.js`, upstream's verbatim; `explainMove` receives the loaded phrasebook and stays
+English when none loads) and the **analysis page**: the flag toggle beside Settings opens
 the 16-language list, choosing applies in place (the game and layout stay exactly as they
 are), startup loads the saved choice, and `storage.onChanged` follows the popup's picker
 across tabs. The choice lives under its own `language` key — never inside `settings`.

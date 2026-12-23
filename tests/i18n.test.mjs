@@ -63,6 +63,32 @@ test('workspace() translates exact rows, templates and preserves surrounding whi
   assert.equal(fr.text('Some string no catalog ever had'), 'Some string no catalog ever had');
 });
 
+test('the engine-explanation phrasebooks load with the catalog (English stays null)', async () => {
+  assert.equal(createTranslator('en').explanations, null, 'English is the built-in source');
+  assert.equal(await loadLanguage('de'), true);
+  const de = createTranslator('de');
+  assert.ok(de.explanations, 'the German phrasebook loaded');
+  assert.equal(typeof de.explanations.label, 'function', 'the phrasebook exposes the label selector explainMove uses');
+  assert.ok(de.explanations.m && typeof de.explanations.m === 'object', 'and its phrase map');
+  assert.equal(typeof de.explanations.say, 'function', 'the phrase map and say() are the explanation surface');
+});
+
+test('explainMove words its output in the phrasebook language', async () => {
+  const { explainMove } = await import('../lib/move-explanation.js');
+  const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  const input = {
+    beforeFen: start, afterFen: afterE4, category: 'best', earlierFens: [], viewerSide: null,
+    beforeScore: { cp: 20 }, afterScore: { cp: 30 }, beforePv: null, afterPv: null,
+  };
+  const english = explainMove(input);
+  const de = createTranslator('de');
+  const german = explainMove({ ...input, language: de.explanations });
+  assert.ok(english?.summary, 'the English explanation renders');
+  assert.ok(german?.summary, 'the German explanation renders');
+  assert.notEqual(english.summary, german.summary, 'the phrasebook changes the wording');
+});
+
 test('an unloaded language gives the English translator', async () => {
   // 'pt-BR' was never loaded in this process; createTranslator must fall back, not throw.
   const translator = createTranslator('pt-BR');

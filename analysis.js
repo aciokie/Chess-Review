@@ -5195,6 +5195,9 @@ function playedMoveExplanation(ply) {
       viewerSide: S.playerKnown === true ? S.meSide : null,
       beforeScore: S.evals[ply - 1], afterScore: S.evals[ply],
       beforePv: explanationPv(S.bests[ply - 1]), afterPv: explanationPv(S.bests[ply]),
+      // The interface language's engine-explanation phrasebook (lib/i18n/explanations/<id>.js);
+      // null for English, and any load failure keeps the built-in English phrases.
+      language: i18n.explanations,
     });
   } catch { return null; }
 }
