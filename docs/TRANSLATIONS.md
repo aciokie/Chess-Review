@@ -9,14 +9,18 @@ used to guess one, and there is no first-use prompt.
 **Fork port status.** The engine, the workspace catalog, the **settings catalogs**, the
 **engine-explanation phrasebooks** and `lib/i18n/site-labels.js` are ported; the **toolbar
 popup**, the **analysis workspace + settings UI**, the **toolbar tooltip** and the
-**content-script button labels** are wired. Still not ported/wired:
+**content-script button labels on both sites** (chess.com + Lichess) are wired. Still not
+ported/wired:
 
 - wiring the **Progress page**, upstream's first-choice **notice card** (the "translations
   are new — help us" card shown once per language), and catalog rows for strings the fork
   added after the upstream port (badge settings, Dopamine, the archive, the tour — they fall
   back to English until rows exist; `tests/i18n.test.mjs` locks the row shapes). The fork's
   preview-card copy (its REASONS strings, "Game review preview", …) diverged from upstream's
-  card and needs its own rows before those translate.
+  card and needs its own rows before those translate. One more small gap: the Lichess
+  button's failure-**title** tooltip (`btn.title`, only on the rare "extension didn't
+  confirm" path) stays English — the fork's controller has no title-source tracking (the
+  chess.com side has no titles at all).
 
 Wired 2026-12-22: the settings catalogs (`lib/i18n/messages/<id>.js`, upstream's verbatim —
 the placeholders are gone), the **engine-explanation phrasebooks** (`lib/i18n/explanations/<id>.js`

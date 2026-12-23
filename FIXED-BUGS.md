@@ -19,6 +19,78 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 13) — Lichess labels wired, the late-button source clobber, the deadline-stop exit-1 flake
+
+### 26. A deadline stop could exit 1 instead of its promised 0 — a late engine-death rejection went unhandled under extreme load
+- **What was broken:** `tools/calibration-experiments/analyze-games.mjs` (experimental tooling,
+  never packaged) promises that a deadline/SIGINT stop exits 0 with a resumable partial cache —
+  its own comment: "those rejections are not run failures … so a stop exits 0". In one full
+  `npm test` run the stop path crashed instead: the child's stderr held an uncaught
+  `Engine exited null` (engine.mjs's 'exit' handler) and the process exited 1, failing
+  `tests/calibration-overnight.test.mjs`'s "real evaluation deadline exits with a resumable
+  partial cache and no completed game" (1217/1218 — the only failure, in untouched code).
+- **Root cause / how it hid:** a stop kills the engines with work possibly in flight; under
+  extreme machine load (a full parallel suite — the failing child lived 13 s) a late
+  engine-death rejection can surface as an **unhandled** rejection after the run's own
+  try/catch has moved past it, and Node crashes the process with it (exit 1). Every rejection
+  path is handled when traced statically (init/search await their `until`; the worker's catch
+  checks `stopping`), so the leak needs a specific event-loop timing — seven under-load repro
+  attempts (6 child runs with 4 CPU burners, 1 suite run with 10) did not reproduce it. The
+  wall-clock trigger (a 100 ms deadline racing a real engine startup) also means the test's
+  failure point moves with machine load — the AGENTS.md "never assert a wall-clock budget"
+  anti-pattern in its purest form.
+- **Fix (structural, scoped):** the run now registers
+  `process.on('unhandledRejection', …)` for its lifetime: while `stopping` is true the
+  engine-kill noise IS the shutdown and is swallowed; when not stopping the error is rethrown,
+  so a REAL failure still crashes with its true error. The listener is removed in `finally`
+  beside the SIGINT/SIGTERM ones. The stop contract is now true by construction, whatever
+  timing the leak needs.
+- **Verification:** `tests/calibration-overnight.test.mjs` 11/11 after the fix (and alone
+  before it); a bogus-engine probe (`--engine C:\nonexistent\stockfish.js`) still exits 1 with
+  the real ENOENT — the guard cannot mask a genuine failure; full gate green.
+
+### 25. `register()` re-recorded a label's source as its current text — late-injected buttons were stuck in their old language forever
+- **What was broken:** the content-script label port (e1636539) had `register()` in
+  `button-preview-content.js` record `options.label.textContent` as the label's English source.
+  The builders already record the true source via `setReviewLabel` *before* calling `register`,
+  and by the time a **second** button is injected — chess.com's game-over modal appearing after
+  the sidebar/panel button, Lichess's `.follow-up` row re-created on SPA navigation — the
+  `textContent` is already the **translated** label, so the clobbered "source" became that
+  translation. (The comment claiming "upstream's register does the same" was wrong: upstream's
+  `register` never re-reads text; the builder's `setReviewLabel` is the only recorder.)
+- **How it hid:** on a fresh page load the translations arrive asynchronously *after* the first
+  synchronous injection, so the first button's source was still English. Only a button injected
+  after the catalog landed got clobbered — and the browser check at the time covered one button.
+- **User-visible:** choose German, finish a game, the modal button reads "Mit Chess Review
+  analysieren" correctly — then switch back to English: the first button reverts, the modal
+  button stays German until the page is reloaded.
+- **Fix:** `register()` no longer touches `labelSources` at all, and the language-switch repaint
+  loop only repaints a label that HAS a recorded source — a label from an unwired builder keeps
+  the text its builder wrote (no `undefined` textContent risk).
+- **Verification:** reproduced in a real browser FIRST —
+  `tmp-ext-test/button-labels-browser.mjs` scenario 2 (saved German → late modal anchor → both
+  buttons German → clear the choice) failed pre-fix with exactly
+  `["Analyze with Chess Review","Mit Chess Review analysieren"]` and passes post-fix with both
+  reverted. The same shape is proven on Lichess with a re-created follow-up row
+  (`tmp-ext-test/button-labels-lichess-browser.mjs`). Full gate green.
+
+### What shipped (the Lichess half of the content-script label system)
+- `lichess-content.js` now routes **every** label write through a `setReviewLabel` helper (the
+  identical upstream pattern `content.js` uses) and passes `label` to `register`, so the injected
+  Lichess fbt button — plus its "Opening review…", "Couldn't open review — retry" and
+  "Reload the page ↻" cues — follows the interface language. `LI_REVIEW_LABEL` is the same string
+  as chess.com's, and all six extension-owned labels were verified to have catalog rows in all
+  15 languages (`tmp-ext-test/check-site-rows.mjs`), so no new rows were needed.
+- `background.js` re-applies the toolbar tooltip on `onInstalled` too: an install or update resets
+  the action title to the manifest default and `onStartup` only fires on the next browser start,
+  so a saved non-English language would have shown the English tooltip until then.
+- Known small gap (documented, not fixed): the Lichess button's failure **title** tooltip
+  (`btn.title`, only on the rare "extension didn't confirm" path) stays English — the fork's
+  controller has no title-source tracking (upstream's `setTitle` was not ported; chess.com has no
+  titles at all).
+
+---
+
 ## 2026-12-22 (slice 12) — the blank workspace + the review archive
 
 ### 24. The fork's 404 errors carried no status — the archive's "no such player" detection would never fire

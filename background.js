@@ -38,7 +38,13 @@ browserAPI.runtime.onStartup?.addListener(() => {
 
 // Only a NEW installation gets the one-time intro tour; updates leave it off (upstream's
 // rule). A storage failure here fails closed: the tour simply never shows.
+// The toolbar tooltip is re-applied on every reason too: an install or update resets the
+// action title to the manifest default, and onStartup only fires on the next browser start —
+// without this a saved non-English language would show the English tooltip until then.
 browserAPI.runtime.onInstalled.addListener(details => {
+  browserAPI.storage.local.get(LANGUAGE_STORAGE_KEY).then(stored => {
+    if (stored[LANGUAGE_STORAGE_KEY]) return localizeToolbar(stored[LANGUAGE_STORAGE_KEY]);
+  }).catch(() => {});
   if (details?.reason !== "install") return;
   Promise.resolve(browserAPI.storage.local.set({ [INTRO_NEW_INSTALL]: true })).catch(err => {
     console.warn("[Chess Review] new-install marker could not be saved:", err);

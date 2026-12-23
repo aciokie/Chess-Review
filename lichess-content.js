@@ -220,6 +220,15 @@ setTimeout(handleShareFragment, 1200);
 // board (all class "fbt", stacked). We add a matching fbt button just beneath "Analysis board"
 // that fires the same analysis flow as the toolbar icon (background's freeGameReview handler).
 const LI_REVIEW_LABEL = "Analyze with Chess Review";
+// Upstream's label plumbing (ported 2026-12-22): the preview controller holds the interface
+// language's translations of the extension-owned labels (the background sends only those),
+// so a language switch repaints every registered label. Without the controller the source
+// text is the label, exactly as before.
+function setReviewLabel(label, source) {
+  const preview = globalThis.ChessReviewButtonPreview;
+  if (preview?.setLabel) preview.setLabel(label, source);
+  else label.textContent = source;
+}
 
 // Redundancy: DOM selectors live in LI as ORDERED fallback lists (current markup first → looser
 // fallbacks), so behaviour is unchanged today and a future Lichess class rename has a single place to
@@ -281,7 +290,7 @@ function getLogoDataUrl() {
 function resetLiReviewButton(btn, label) {
   btn.disabled = false;
   btn.removeAttribute("title");
-  label.textContent = LI_REVIEW_LABEL;
+  setReviewLabel(label, LI_REVIEW_LABEL);
   globalThis.ChessReviewButtonPreview?.refresh();
 }
 
@@ -306,9 +315,9 @@ function injectLichessReviewButton(followUp) {
   logo.style.cssText = "width:16px;height:16px;margin-right:6px;vertical-align:middle;position:relative;top:-1px;";
   const label = document.createElement("span");
   label.className = "chess-analyzer-review-label";
-  label.textContent = LI_REVIEW_LABEL;
+  setReviewLabel(label, LI_REVIEW_LABEL);
   btn.append(logo, " ", label);
-  globalThis.ChessReviewButtonPreview?.register(btn, { getContext: reviewPreviewContext, api: browserAPI });
+  globalThis.ChessReviewButtonPreview?.register(btn, { getContext: reviewPreviewContext, api: browserAPI, label });
   getLogoDataUrl().then((url) => { if (url) logo.src = url; });
   let resetTimer = null;
 
@@ -317,7 +326,7 @@ function injectLichessReviewButton(followUp) {
     btn.removeAttribute("title");
     // Visual cue that the click registered: change text + disable (dims the fbt). Kept for a fixed,
     // clearly-visible moment, then restored unconditionally so it can never get stuck.
-    label.textContent = "Opening review…";
+    setReviewLabel(label, "Opening review…");
     clearTimeout(resetTimer);
     resetTimer = setTimeout(() => resetLiReviewButton(btn, label), 5000);
     try {
@@ -327,18 +336,18 @@ function injectLichessReviewButton(followUp) {
         clearTimeout(resetTimer);
         if (result?.ok) { resetLiReviewButton(btn, label); return; }
         btn.disabled = false;
-        label.textContent = "Couldn't open review — retry";
+        setReviewLabel(label, "Couldn't open review — retry");
         btn.title = result?.error || "The extension didn't confirm opening the review. Reload the page and try again.";
         console.warn("[Chess Review]", btn.title);
       }).catch(() => {
         clearTimeout(resetTimer);
         btn.disabled = false;
-        label.textContent = "Reload the page ↻";
+        setReviewLabel(label, "Reload the page ↻");
       });
     } catch (e) {
       clearTimeout(resetTimer);
       btn.disabled = false;
-      label.textContent = "Reload the page ↻";
+      setReviewLabel(label, "Reload the page ↻");
       // An existing content script is detached when the extension is reloaded. It cannot
       // reconnect itself; the tab must load once more to receive the new script.
       console.info("[Chess Analyzer] The extension was updated. Reload this tab to reconnect the review button.");

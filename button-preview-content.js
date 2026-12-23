@@ -80,7 +80,10 @@
     if (request !== languageRequest) return;
     labels = next || {};
     for (const entry of entries) {
-      if (entry.label) setLabel(entry.label, labelSources.get(entry.label));
+      // Only a label whose English source was recorded (the builder's setReviewLabel call) is
+      // repainted — a label with no recorded source keeps the text its builder wrote.
+      const source = entry.label ? labelSources.get(entry.label) : null;
+      if (source) setLabel(entry.label, source);
     }
     renderAll();
   }
@@ -380,9 +383,11 @@
       }).catch(() => { /* no storage → English */ }); } catch { /* ditto */ }
     }
     entries.add({ button, card: null, getContext: options.getContext, label: options.label || null });
-    // The builder sets the label's text before registering; record it as its English source
-    // so a later language switch can repaint (upstream's register does the same).
-    if (options.label) setLabel(options.label, options.label.textContent);
+    // The source is NOT recorded here: the builder already recorded it via setReviewLabel
+    // before registering. Re-reading the label's textContent would capture the CURRENT
+    // translation as the "source" whenever translations were already loaded (a late-injected
+    // second button — the game-over modal, a Lichess follow-up re-injection), and the label
+    // could then never switch back.
     refresh();
   }
 

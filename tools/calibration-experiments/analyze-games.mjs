@@ -59,6 +59,14 @@ async function main() {
   const started = performance.now(), cpuBefore = os.cpus().map(c => c.times);
   const engines = Array.from({ length: workers }, () => new Engine(o.engine));
   let stopping = false, killTimer;
+  // A stop (deadline/SIGINT) kills the engines with work possibly in flight; under extreme
+  // machine load a late engine-death rejection ("Engine exited null") can surface as an
+  // UNHANDLED rejection after the run's own try/catch has moved on — seen once in a full
+  // suite run, where it crashed this process with exit 1 instead of the graceful 0 the stop
+  // contract promises (tests/calibration-overnight.test.mjs). While stopping, that noise IS
+  // the shutdown: swallow it. A rejection in a normal run still crashes with its real error.
+  const swallowStopNoise = err => { if (!stopping) throw err; };
+  process.on('unhandledRejection', swallowStopNoise);
   const interrupted = () => { stopping = true; killTimer ||= setTimeout(() => engines.forEach(e => e.close()), 5000); };
   const deadlineMs = o.deadline ? Date.parse(o.deadline) : null;
   if (o.deadline && !Number.isFinite(deadlineMs)) throw Error('Invalid deadline');
@@ -127,6 +135,7 @@ async function main() {
     engines.forEach(e => e.close()); await writeChain; if (writer) await writer.close(); if (o.sqlite) cache.close();
     clearTimeout(deadlineTimer); clearTimeout(killTimer);
     process.removeListener('SIGINT', interrupted); process.removeListener('SIGTERM', interrupted);
+    process.removeListener('unhandledRejection', swallowStopNoise);
   }
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
