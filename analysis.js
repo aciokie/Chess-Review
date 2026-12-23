@@ -5,7 +5,7 @@
 
 import { Chess } from "./lib/chess.js";
 import { Engine } from "./engine/uci.js";
-import { matedKingSquare, mateMark } from "./lib/mate-mark.js";
+import { CHECKMATE_BADGES, checkmateBadgeSvg, matedKingSquare, mateMark } from "./lib/mate-mark.js";
 import { NativeEngine, nativeMessagingSupported, probeNativeHost, NATIVE_SCORING_CAPABILITY } from "./engine/native.js";
 import { flagCodeForCountryId, countryNameForId } from "./flags.js";
 import { browserAPI } from "./browser-compat.js";
@@ -423,6 +423,10 @@ const DEFAULT_SETTINGS = {
   // numeral font and per-category emblem overrides. Display-only — never scoring evidence, and
   // deliberately NOT part of analysisSettingsKey (a saved review outlives a badge preference).
   badgeAppearance: "solid", badgeFont: "spacemono", badgeSymbols: {},
+  // The board's checkmate "#" marker (upstream's lib/mate-mark.js, adopted 2026-12-22).
+  // Upstream defaults to "slab"; the fork keeps "rounded" — byte-identical to the glyph it
+  // hardcoded before the adoption, so nobody's board changes. Display-only, like the others.
+  checkmateBadge: "rounded",
   // Start with Honeywood (persisted as "maple") and bundled Cburnett pieces.
   boardTheme: "maple", pieceStyle: "image", sound: true,
   // Board frame: a decorative bezel drawn around the playing area (Visual - Board / Pieces).
@@ -538,6 +542,7 @@ function migrateBadgeSettings(settings) {
   if (!Object.hasOwn(BADGE_APPEARANCES, settings.badgeAppearance)) settings.badgeAppearance = DEFAULT_SETTINGS.badgeAppearance;
   if (!Object.hasOwn(BADGE_FONTS, settings.badgeFont)) settings.badgeFont = DEFAULT_SETTINGS.badgeFont;
   settings.badgeSymbols = cleanBadgeSymbols(settings.badgeSymbols);
+  if (!Object.hasOwn(CHECKMATE_BADGES, settings.checkmateBadge)) settings.checkmateBadge = DEFAULT_SETTINGS.checkmateBadge;
 }
 // The engine panel shows up to this many candidate lines (searched on demand for the viewed position).
 const ENGINE_MAX_LINES = 4;
@@ -3124,6 +3129,18 @@ function matedSquare(fen) {
   }
   return mateMarkSquare;
 }
+// Re-paint the board's checkmate badge in place when its style changes: the mate-mark layer
+// dedupes on the badge key, so the dataset must move together with the content (upstream's
+// refreshBadgeAppearance, mate half only — the fork has no grade-badge nodes or badge tips).
+function refreshMateBadgeStyle() {
+  const badgeKey = checkmateBadgeSvg(S.settings);
+  for (const layer of document.querySelectorAll(".mate-badge-layer")) {
+    const badge = layer.querySelector(".mate-badge");
+    if (!badge) continue;
+    layer.dataset.badgeKey = badgeKey;
+    badge.replaceChildren(document.createRange().createContextualFragment(badgeKey));
+  }
+}
 // The classification the board shows for the position in view: the category of the move that led
 // to it (mainline), the variation position's own category, or nothing while practicing. Shared by
 // paintBoard() and the in-place annotation refresh below so the two can never disagree.
@@ -3198,7 +3215,7 @@ function paintBoard() {
     }
   }
   S._occ = newOcc;
-  if (boardEl) mateMark(boardEl, sqByName[mated], mated, S.flipped);
+  if (boardEl) mateMark(boardEl, sqByName[mated], mated, S.flipped, S.settings);
   renderBestArrow();
   renderUserArrows();
   renderThreatArrow();
@@ -7320,7 +7337,7 @@ async function resetEngineSettings() {
 const ARROW_SETTING_KEYS = ["bestArrow", "showThreat", "bestArrowColor", "arrowOpacity", "arrowShaft", "arrowHead"];
 const BACKGROUND_SETTING_KEYS = ["bg", "bgFit", "bgTile", "bgCustom", "bgHue", "bgSat", "bgLight"];
 const VISUAL_SETTING_KEYS = [
-  "theme", "accent", "accentCustom", "density", "evalView", "mlStyle", "badgeStyle", "badgeScale",
+  "theme", "accent", "accentCustom", "density", "evalView", "mlStyle", "badgeStyle", "badgeScale", "checkmateBadge",
   "graphStyle", "barStyle", "uiSetup", ...PANEL_DESIGNS.map((design) => design.setting),
   "panelSizePct", "layoutGridSize", "showCoords", "coordSize", "boardFrame", "coordsOutside",
   ...BACKGROUND_SETTING_KEYS,
@@ -7429,6 +7446,35 @@ function badgeNumberFontPicker() {
     option.setAttribute("aria-selected", String(options[index][0] === S.settings.badgeFont));
   });
   return field;
+}
+// The board's checkmate "#" marker style (upstream's CHECKMATE_BADGES picker). Lives in the
+// Visual category — it is a board badge, not a coach-panel one — and follows badgeAppearance
+// (Ink & mineral / Enamel) for its disc, like the coach disc does.
+function checkmateBadgePicker() {
+  const options = Object.entries(CHECKMATE_BADGES).map(([id, badge]) => [id, badge.name]);
+  const field = ddField(S.settings.checkmateBadge, options, async (value) => {
+    await setSetting("checkmateBadge", value);
+    UI.settings?.querySelector(".lib-dd-btn[data-setting='checkmateBadge']")?.focus({ preventScroll: true });
+  }, (id, label) => el("span", { class: "badge-symbol-choice" },
+    el("span", { class: "badge-symbol-sample", "aria-hidden": "true",
+      html: checkmateBadgeSvg({ ...S.settings, checkmateBadge: id }) }),
+    el("span", {}, label)));
+  field.classList.add("set-dropdown", "badge-symbol-dropdown");
+  const button = field.querySelector(".lib-dd-btn"), menu = field.querySelector(".lib-dd-menu");
+  button.dataset.setting = "checkmateBadge";
+  const currentName = CHECKMATE_BADGES[S.settings.checkmateBadge]?.name || options[0][1];
+  button.setAttribute("aria-label", "Checkmate marker: " + currentName);
+  button.title = currentName;
+  button.setAttribute("aria-haspopup", "listbox");
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-label", "Checkmate marker");
+  menu.querySelectorAll(".lib-dd-opt").forEach((option, index) => {
+    Object.assign(option.dataset, { setting: "checkmateBadge", value: options[index][0] });
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", String(options[index][0] === S.settings.checkmateBadge));
+  });
+  return el("div", { class: "badge-symbol-row", "data-checkmate-picker": "" },
+    el("span", { class: "badge-symbol-name" }, "Checkmate"), field);
 }
 function coachBadgeSection() {
   return el("div", { class: "badge-settings" },
@@ -7681,6 +7727,11 @@ function visualSettings() {
         fmt: (v) => v + " px",
         onChange: (v) => document.documentElement.style.setProperty("--coord-size", v + "px"),
       }),
+    ),
+    section("Checkmate marker",
+      el("div", { class: "set-row hint" }, el("span", { class: "set-note" },
+        "The \"#\" badge on the mated king's square. Its disc follows the badge appearance chosen under Review & Coach.")),
+      el("div", { class: "badge-symbol-editor" }, checkmateBadgePicker()),
     ),
     section("Best-move arrow",
       toggleRow("Show arrow", "bestArrow"),
@@ -8264,6 +8315,8 @@ async function setSetting(key, value) {
   if (key === "engineExplanations" || key === "loaderStyle") renderReview();
   // The coach-panel disc reads these at render time — repaint the panel so the change shows.
   if (key === "badgeAppearance" || key === "badgeFont" || key === "badgeSymbols") renderReview();
+  // The board's mate badge lives outside the render cycle — refresh its layer in place.
+  if (key === "checkmateBadge") refreshMateBadgeStyle();
   if (key === "loaderStyle") renderStats();
   if (key === "uiAnim" && value === false) overviewReveal.stop();
   // Propagate a launch-shortcut change to the background service worker so it can

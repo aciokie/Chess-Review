@@ -18,7 +18,7 @@ test('migrateBadgeSettings validates the three keys at load', t => {
   assert.deepEqual(saved.badgeSymbols, { brilliant: 'flame', miss: 'target' });
   const fresh = {};
   a.call('migrateBadgeSettings', fresh);
-  assert.deepEqual(fresh, { badgeAppearance: 'solid', badgeFont: 'spacemono', badgeSymbols: {} });
+  assert.deepEqual(fresh, { badgeAppearance: 'solid', badgeFont: 'spacemono', badgeSymbols: {}, checkmateBadge: 'rounded' });
 });
 
 test('the Review & Coach category carries the coach-badge section', t => {

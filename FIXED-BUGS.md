@@ -19,6 +19,41 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 8) — checkmate-badge adoption (lib/mate-mark.js) + Learn's ignored fifth argument
+
+### 21. Learn passed a style option to `mateMark` — and the fork's ancestor `mate-mark.js` silently dropped it
+- **What was broken (latent):** `lib/learning/workspace.js` called
+  `mateMark(board, node, square, flipped, this.settings())` — a **fifth argument** that only
+  exists in upstream's signature. The fork's `lib/mate-mark.js` was the older ancestor taking
+  four parameters, so Learn's options were silently discarded on every call.
+- **Why it mattered at adoption:** replacing the file with upstream's superset (four hash
+  styles + appearance-aware `checkmateBadgeSvg` + `badgeKey` dedupe) would have activated that
+  stale call — and Learn's standalone settings object carries no `checkmateBadge` key, so
+  `checkmateBadgeSvg` would fall back to upstream's `'slab'` and **silently change Learn's mate
+  badge** from the glyph it has always drawn (the `rounded` one) to a different style.
+- **Root cause / how it hid:** the Learn module was ported from a later upstream point than
+  `lib/mate-mark.js` itself — the call site expected the new signature while the library file
+  stayed at the ancestor. An unused optional argument raises no error, and no fork test covered
+  Learn's mate badge.
+- **Fix:** adopt upstream's `lib/mate-mark.js` verbatim (strict superset — the fork's hardcoded
+  glyph is byte-identical to its `rounded` style: same path, width 8.5, round cap, `#e02e2e`
+  r=49 disc), with the fork defaulting `checkmateBadge: "rounded"` (upstream defaults to
+  `"slab"`) so **no existing board changes**. Learn's call pins `checkmateBadge:"rounded"` —
+  Learn is a standalone workspace (own store, never the review's settings) and the pin keeps
+  its current appearance; a static test locks the pin. The style picker lives in
+  Settings → Visual → "Checkmate marker" (four styles with samples); `setSetting` repaints the
+  badge layer in place (`refreshMateBadgeStyle`, upstream's mechanism: the layer dedupes on the
+  badge key, so the dataset moves with the content).
+- **Verification:** `tests/mate-mark.test.mjs` — the five original behaviour tests pass
+  unchanged (glow, aria-label, flip, variation, clearing) plus five new locks (style table +
+  rounded-glyph identity against the old inline SVG, ink/enamel discs, migration validation,
+  in-place refresh + repaint, the Learn pin). `tmp-ext-test/mate-badge-browser.mjs`: fool's
+  mate → default badge is the old glyph with glow + label → Visual → "Checkmate marker" offers
+  all four → picking Slab repaints in place and persists → clean console. Full suite
+  1,122 tests / 116 suites green.
+
+---
+
 ## 2026-12-22 (slice 7) — coach-panel badge settings UI (no shipped-code defects; the finds were in the tools)
 
 ### Session record: the bug hunt came up empty on shipped code — and that was verified, not assumed
