@@ -22,6 +22,26 @@ ported/wired:
   confirm" path) stays English — the fork's controller has no title-source tracking (the
   chess.com side has no titles at all).
 
+  **Rows-batch scoping (2026-12-22, for the next session):** the catalog is a `String.raw`
+  block of pipe-separated 16-column rows (English source first; an empty cell falls back to
+  English; `#` comments), and a `# Fork toolbar-popup slice` section already carries 32
+  complete fork-only rows — new fork rows follow that pattern. `lib/i18n/workspace.js`
+  translates **text nodes AND attributes** (`title`, `aria-label`, `placeholder`, `alt`,
+  `aria-description`), so attribute copy needs rows too. Inventory so far — badge settings
+  (`analysis.js` ~7452-7566): the hint, "Appearance" + the BADGE_APPEARANCES names and their
+  descriptions, "Badge preview", "Number notation (default)", the CATEGORY_SYMBOLS emblem
+  names + " (default)", "Number font" + its note + the BADGE_FONTS names/style descriptions
+  (font NAMES are proper nouns — do not translate them; the style words are the translatable
+  part), the "Checkmate" picker label + CHECKMATE_BADGES names, and the aria-labels
+  ("… badge: …", "… badge symbol", "Number font", "Checkmate marker"). Traps: move-grade
+  names (Brilliant…Blunder) must NEVER become rows; the source column must byte-match the
+  rendered text (em dash vs hyphen, `…` vs `...`, `’` vs `'`). The tour
+  (`lib/learning-announcement.js`) is only 5 strings (2 step titles, 2 step texts, "Got it")
+  but LOW impact — a fresh install has no saved language yet, so the tour shows in English
+  anyway; do it last or skip. The dynamic dots aria-label (`Step 1 of 2`) would need
+  placeholder machinery — skip it. Dopamine/review-mode and archive strings still need their
+  inventory pass.
+
 Wired 2026-12-22: the settings catalogs (`lib/i18n/messages/<id>.js`, upstream's verbatim —
 the placeholders are gone), the **engine-explanation phrasebooks** (`lib/i18n/explanations/<id>.js`
 + `shared.js`, upstream's verbatim; `explainMove` receives the loaded phrasebook and stays
