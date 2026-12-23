@@ -125,3 +125,30 @@ test('every catalog row is a 16-column line with a non-empty English source', ()
   }
   assert.ok(rows > 1000, `expected the full catalog, saw ${rows} rows`);
 });
+
+test('no duplicate English sources — the parser is last-wins, so a duplicate silently kills a translation', () => {
+  const content = fs.readFileSync(new URL('../lib/i18n/workspace-messages.js', import.meta.url), 'utf8');
+  const template = content.slice(content.indexOf('String.raw`') + 'String.raw`'.length, content.lastIndexOf('\n`;'));
+  const seen = new Set();
+  const dupes = [];
+  template.split('\n').forEach((line, i) => {
+    if (!line || line.startsWith('#') || line.startsWith('`')) return;
+    const source = line.split('|')[0];
+    if (seen.has(source)) dupes.push(`line ${i}: ${JSON.stringify(source.slice(0, 60))}`);
+    else seen.add(source);
+  });
+  assert.deepEqual(dupes, [], 'duplicate catalog sources (the later row wins, the earlier translation is dead): ' + dupes.join('; '));
+});
+
+test('font NAMES are never catalog rows (proper nouns — a row would rename the font in the badge picker)', async () => {
+  const { BADGE_FONTS } = await import('../lib/move-grades.js');
+  const content = fs.readFileSync(new URL('../lib/i18n/workspace-messages.js', import.meta.url), 'utf8');
+  const template = content.slice(content.indexOf('String.raw`') + 'String.raw`'.length, content.lastIndexOf('\n`;'));
+  const rowSources = new Set(template.split('\n')
+    .filter(line => line && !line.startsWith('#') && !line.startsWith('`'))
+    .map(line => line.split('|')[0]));
+  for (const font of Object.values(BADGE_FONTS)) {
+    assert.equal(rowSources.has(font.name), false,
+      `font name "${font.name}" must stay an untranslated proper noun (it renders in the badge number-font picker)`);
+  }
+});

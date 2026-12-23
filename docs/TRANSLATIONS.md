@@ -34,22 +34,44 @@ ported/wired:
   panel for free. Browser-proven: boot German → picker/sections/labels/options German, grade
   names still English, controls work, clearing restores English.
 
-  **Remaining row batches (same playbook):** the Visual / Engine / Sound / Developer categories'
-  own strings (the picker is done; their contents are not), the badge-symbol emblem names and
+  **The Visual category is translated too (2026-12-24, slice 14):** a second `# Fork settings
+  slice: Visual category` adds 83 rows × 15 languages — the default category's section titles,
+  row labels, hint/info sentences, option names (bar styles, UI-setup labels, board-theme names,
+  checkmate-badge names), chip titles and reset buttons. Two deliberate exclusions: the raw-id
+  segment options ("dots"/"both"/"area"/"rows"/"cover"/"small"… — generic lowercase ids, low
+  value, global-row risk) and **"Original"** (it is both a design-dropdown option AND a font
+  NAME, `BADGE_FONTS.original` — a row would rename the font, so the design option stays
+  English). Seven strings already had rows and fire for free ("Layout", "Evaluation", "Eval",
+  "Solid", "Reorganize panels", "Export", "Import"). Browser-proven in the same check: boot
+  German → all 11 Visual sections + labels + reset buttons German, grade names still English,
+  the Dopamine segment still takes its setting, clearing restores English.
+
+  **Remaining row batches (same playbook):** the Engine / Sound / Developer categories'
+  own strings (the picker, Review & Coach and Visual are done; their contents are not), the badge-symbol emblem names and
   font style words (picker-internal; global-row polysemy risk — check each word's other render
   contexts first; font NAMES are proper nouns, never rows), the dynamic aria-label composites
   ("Brilliant badge: …" — would need template machinery), the archive/blank-workspace strings,
   the preview-card copy, and the tour (5 strings, LOW impact — a fresh install has no saved
   language yet). Reusable pipeline: `tmp-ext-test/extract-settings-strings.mjs` (byte-exact
   source verification) → `build-settings-rows.mjs` (validated 16-column row build; fr/it/tr get
-  the typographic apostrophe) → `check-new-rows.mjs` (600-lookup parse check). Traps that still
-  apply: move-grade names must NEVER become rows (test-locked); sources must byte-match the
-  rendered text (em dash vs hyphen, `…` vs `...`, `’` vs `'`); rows are GLOBAL to the translated
-  zone — a common word translates everywhere it renders, so verify each candidate's other
-  contexts first.
+  the typographic apostrophe) → `check-new-rows.mjs` (600-lookup parse check). The Visual batch
+  adds `extract-visual-strings.mjs` / `build-visual-rows.mjs` / `check-visual-rows.mjs` (same
+  shape). Traps that still apply: move-grade names must
+  NEVER become rows (test-locked); sources must byte-match the rendered text (em dash vs hyphen,
+  `…` vs `...`, `’` vs `'`); rows are GLOBAL to the translated zone — a common word translates
+  everywhere it renders, so verify each candidate's other contexts first.
+
+  **Catalog integrity is now test-locked (`tests/i18n.test.mjs`):** a duplicate English source
+  is a real bug (the parser is last-wins, so a duplicate silently kills the earlier translation)
+  — a test fails on any duplicate; and font NAMES (`BADGE_FONTS[].name`) must never be rows
+  (they render in the badge number-font picker, and lifting the `#settings` exclusion put that
+  picker through the translator for the first time — a row would rename the font). "Original"
+  is the one string that is both a design option and a font name, so it is deliberately NOT a
+  row; the design option stays English.
 
   **Category inventory notes (2026-12-22, Visual + Sound read):**
-  - *Visual* (`visualSettings`, analysis.js ~7882-7998): ~50 safe strings — 11 section titles
+  - *Visual* (`visualSettings`, analysis.js ~7882-7998) — **DONE 2026-12-24 (83 rows; the
+    inventory below is the record of what was read and what was skipped).** ~50 safe strings — 11 section titles
     ("Interface presets", "Tabs", "Theme", "Board / Pieces", "Checkmate marker", "Best-move
     arrow", "Loading", "Move animation", "Layout", "Move list", "Background"), row labels
     ("Setup", "Evaluation bar", "Frame", "Coordinates", "On the frame", "Size", "Show arrow",
