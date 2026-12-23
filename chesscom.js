@@ -54,9 +54,9 @@ export function parseFlip(urlOrPath) {
 
 // Shared fetch with retry for 429/5xx. Returns parsed JSON or throws on permanent error.
 // 404 is treated as a permanent error here (unlike month fetches where 404 = empty).
-async function fetchWithRetry(url, { retries = 2, treat404asError = true } = {}) {
+async function fetchWithRetry(url, { retries = 2, treat404asError = true, signal } = {}) {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    const res = await fetch(url, { headers: { Accept: "application/json" }, signal });
     if (res.ok) return res.json();
     if (res.status === 429 && attempt < retries) {
       const ra = parseInt(res.headers.get("Retry-After") || "", 10);
@@ -69,19 +69,24 @@ async function fetchWithRetry(url, { retries = 2, treat404asError = true } = {})
       continue;
     }
     if (res.status === 404 && !treat404asError) return { games: [] };
-    throw new Error(`HTTP ${res.status} at ${url}`);
+    // The thrown error carries the HTTP status: the review archive's source distinguishes a
+    // missing player (404) from a broken connection by it. Additive — existing callers are
+    // unaffected by the extra property.
+    const error = new Error(`HTTP ${res.status} at ${url}`);
+    error.status = res.status;
+    throw error;
   }
 }
 
 /** List of monthly archive URLs (oldest → newest). */
-export async function fetchArchives(username) {
-  const data = await fetchWithRetry(`${API}/player/${encodeURIComponent(username.toLowerCase())}/games/archives`);
+export async function fetchArchives(username, { signal } = {}) {
+  const data = await fetchWithRetry(`${API}/player/${encodeURIComponent(username.toLowerCase())}/games/archives`, { signal });
   return data.archives || [];
 }
 
 /** Fetch all games in a given monthly archive. 404 = empty month (not an error). */
-export async function fetchMonthGames(archiveUrl) {
-  const data = await fetchWithRetry(archiveUrl, { treat404asError: false });
+export async function fetchMonthGames(archiveUrl, { signal } = {}) {
+  const data = await fetchWithRetry(archiveUrl, { treat404asError: false, signal });
   return data.games || [];
 }
 

@@ -9,6 +9,7 @@ import { CHECKMATE_BADGES, checkmateBadgeSvg, matedKingSquare, mateMark } from "
 import { createReviewEffects } from "./lib/review-effects.js";
 import { mountLearningAnnouncement } from "./lib/learning-announcement.js";
 import { assertReviewableVariant, gameVariant } from "./lib/variant.js";
+import { createReviewArchive } from "./lib/review-archive.js";
 import { NativeEngine, nativeMessagingSupported, probeNativeHost, NATIVE_SCORING_CAPABILITY } from "./engine/native.js";
 import { flagCodeForCountryId, countryNameForId } from "./flags.js";
 import { browserAPI } from "./browser-compat.js";
@@ -1034,7 +1035,10 @@ async function loadJob() {
     const snapshot = screenPreviewSnapshot();
     return snapshot?.job?.pgn ? snapshot.job : structuredClone(PREVIEW_SAMPLE);
   }
-  if (!jobId) throw new Error("No analysis job specified.");
+  // No job → the blank workspace (upstream's launch mode, adopted 2026-12-22): the review
+  // archive lives there. Every game-opening flow seeds a job, so this is the direct-visit /
+  // new-tab path — it shows a workspace instead of an error.
+  if (!jobId) return { source: "blank", analysis: null };
 
   // Explore mode: standalone Lichess-style analysis board
   if (jobId === "explore") {
@@ -4527,6 +4531,8 @@ function alignPlayers() {
 
 /* ---------------- Controls ---------------- */
 function renderControls() {
+  // While the blank workspace shows games, the archive's month navigation owns the controls bar.
+  if (S.blank && UI.archive?.syncControls()) return;
   const playing = !!S.autoTimer;
   if (S.practice) {
     const p = S.practice;
@@ -5115,6 +5121,14 @@ function analysisProgressText() {
   return `Analyzing … ${done}/${S.total}` + (slow ? " — Analysis runs at depth 22 on a WASM build and can take 10\u201320 minutes per game." : "");
 }
 function renderReview() {
+  // The blank workspace shows the review archive's search in this panel (upstream's placement);
+  // the form is kept mounted across renders so an in-flight search is not interrupted.
+  if (S.blank) {
+    const form = UI.archive?.form;
+    UI.review.replaceChildren(el("div", { class: "panel insight-panel" },
+      form || el("div", { class: "ip-body" }, el("div", { class: "ip-text" }, "No game loaded."))));
+    return;
+  }
   // In-place progress text during analysis (so the loader animation doesn't restart each move).
   if (S.analyzing && revRefs) { revRefs.head.textContent = analysisProgressText(); return; }
 
@@ -10169,10 +10183,36 @@ function restoreImportDepth() {
   Object.assign(S.settings, _importOriginals);
   _importOriginals = null;
 }
+/* ---------------- Blank workspace (upstream's launch mode, adopted 2026-12-22) ----------------
+   Opening the analysis page with no game shows the review archive instead of an error: the search
+   form lives in the insight panel, the game list in the Moves panel and the month controls in the
+   controls bar (the archive module owns all three while it is mounted). Every game-opening flow
+   seeds a job, so this is the direct-visit / new-tab path. */
+function setBlankWorkspace(blank) {
+  S.blank = blank;
+  if (blank) {
+    UI.archive ||= createReviewArchive({ ui: UI, el, icon, openGame: applyGame, renderControls, settings: S.settings, storage: browserAPI?.storage?.local });
+    UI.archive.mount();
+  } else UI.archive?.unmount();
+}
+function showBlankWorkspace() {
+  S.analyzing = false; S.pgn = ""; S.total = 0; S.idx = 0;
+  S.positions = [{ fen: new Chess().fen() }];
+  S.evals = [null]; S.bests = [null]; S.meta = {}; S.headers = {};
+  S.players = { w: { name: "White" }, b: { name: "Black" } };
+  S.openingHeader = null; S.opening = null;
+  document.title = "Chess Review";
+  applySettings();
+  setBlankWorkspace(true);
+  computeDerived();
+  renderAll();
+}
 async function applyGame(payload) {
   movePreview.cancel();
   reviewEffects.clear();
   libraryImport?.gameReset();
+  // A game opening over the blank workspace retires it (the archive's form and list unmount).
+  if (S.blank) { setBlankWorkspace(false); renderCoachAvatar(); }
   restoreImportDepth();
   const overrides = importEngineOverrides(payload.meta);
   if (Object.keys(overrides).length) {
@@ -10427,6 +10467,9 @@ async function resetLegacyZoom() {
     const [loadedPayload, store] = await Promise.all([loadJob(), browserAPI.storage.local.get(["settings", "username", "layout", "layoutMode", "layoutVersion", "library", PLAYER_HISTORY_KEY])]);
     // The identity resolver below may stamp the payload, so it is reassignable.
     let payload = loadedPayload;
+    // No job → the blank workspace (the review archive's home); the game-specific identity work
+    // below is skipped for it.
+    S.blank = payload.source === "blank";
     await refreshLibraryPage({render: false});
     S.settings = { ...DEFAULT_SETTINGS, ...(store.settings || {}) };
     delete S.settings.learningTransition;
@@ -10488,13 +10531,13 @@ async function resetLegacyZoom() {
     S.layoutMode = useStored && store.layoutMode === "custom" ? "custom" : "auto";
     if (!useStored) saveLayout();
     if (store.layoutVersion != null && store.layoutVersion !== LAYOUT_VERSION) await resetLegacyZoom();
-    S.username = store.username || inferUsername(store, payload);
+    S.username = store.username || (S.blank ? "" : inferUsername(store, payload));
     // Platform games resolve whose game this is from layered evidence (signed-in account → typed
     // handle → remembered sign-in → reviewed-game history → verified bottom player). This replaces
     // the single history guess above, and it must settle BEFORE buildUI() so applyGame() still runs
     // with no await between it and buildUI() (see below). A payload that already carries an
     // explicit identity (a share link, a saved review) keeps it, exactly as inferUsername() does.
-    const platformGame = !payload.meta?.imported && payload.meta?.myName == null && payload.meta?.playerKnown == null ? historyGame(payload) : null;
+    const platformGame = !S.blank && !payload.meta?.imported && payload.meta?.myName == null && payload.meta?.playerKnown == null ? historyGame(payload) : null;
     if (platformGame) {
       const identity = await identityForGame(browserAPI.storage.local, {
         site: platformGame.site,
@@ -10537,7 +10580,8 @@ async function resetLegacyZoom() {
         || libraryRepository().isOwnRevision(changes[LIBRARY_REVISION_KEY].newValue)) return;
       refreshLibraryPage().catch(error => console.warn("[Chess Review] library refresh failed", error));
     });
-    await applyGame(payload);
+    if (S.blank) showBlankWorkspace();
+    else await applyGame(payload);
     // Two-phase load: now that initialization succeeded, remove the job data so it doesn't accumulate.
     const jobId = location.hash.replace(/^#/, "");
     if (jobId && jobId !== "explore" && rememberReviewJob()) {

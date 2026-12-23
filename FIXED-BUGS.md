@@ -19,6 +19,44 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 12) — the blank workspace + the review archive
+
+### 24. The fork's 404 errors carried no status — the archive's "no such player" detection would never fire
+- **What was broken (latent, found while porting):** the review archive's Chess.com source
+  distinguishes a missing player from a broken connection via `error.status === 404` on
+  `fetchArchives`. The fork's `chesscom.js` threw `new Error("HTTP 404 at <url>")` with **no
+  `.status` property** — so every failure would have read as a generic connection error and the
+  friendly "Chess.com has no player called X." path (and its no-remember rule) was unreachable.
+- **Fix (additive):** `fetchWithRetry` now attaches `error.status = res.status` and accepts a
+  `signal` it passes to `fetch`; `fetchArchives`/`fetchMonthGames` accept `{signal}`. Existing
+  callers pass nothing and are unaffected (the extra property is additive); the fork's
+  `tests/recent-games.test.mjs` and the whole suite stayed green unmodified.
+- **Also caught pre-ship by `check:imports`:** the fork's `lib/import-request.js` predated
+  upstream's `importDelay`/`fetchImport` exports — the new archive sources import them, so the
+  module graph was broken until both were appended verbatim from upstream (the fork's four
+  original exports and their tests are untouched).
+- **Verification:** `tests/blank-workspace.test.mjs` (10: the fork's flow — blank payload,
+  workspace mount/unmount, render safety — plus source units: month boundaries, the chess.com
+  mapping with the 960-inclusive rules filter, 404-vs-empty on BOTH providers, the Lichess ndjson
+  stream and `ownAccount`, the latter three verbatim from upstream's portable tests) +
+  `tmp-ext-test/blank-workspace-browser.mjs` (real browser, no job seeded: workspace renders
+  instead of the error page, form + site selector + validation messages, clean console). Full
+  suite 1,183 tests / 120 suites green.
+
+### What shipped (the architecture decision the audit had flagged)
+- Opening `analysis.html` with no job now shows the **blank workspace** (upstream's launch mode,
+  owner-approved 2026-12-22) instead of "No analysis job specified": the review archive's search
+  lives in the insight panel, its game list in the Moves panel, its month controls in the
+  controls bar. `loadJob` returns `{source:"blank"}`, `main()` branches to `showBlankWorkspace()`,
+  and `applyGame` retires the workspace (`setBlankWorkspace(false)`) the moment a game opens —
+  including a game opened FROM the archive (`openGame: applyGame`). Five upstream library files
+  came over verbatim (`review-archive.js/.css/-source.js`, `profile/sources.js`,
+  `profile/pgn-source.js`); the fork's identity layers (`identity:v1`, `playerHistory:v1`) are
+  the archive's own-account evidence, exactly as upstream intends. Documented follow-ups: the
+  close-game button (upstream's `ip-close-game` → `closeReviewGame`) and the 960 preview card.
+
+---
+
 ## 2026-12-22 (slice 11) — Chess960 reviews enabled (variant.js) + two latent 960-castle bugs
 
 ### 23. A 960 castle would have badged, highlighted and forked around the WRONG squares

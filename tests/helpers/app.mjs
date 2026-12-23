@@ -14,6 +14,7 @@ import { NATIVE_SCORING_CAPABILITY } from '../../engine/native.js';
 import { CHECKMATE_BADGES, checkmateBadgeSvg, matedKingSquare, mateMark } from '../../lib/mate-mark.js';
 import { createReviewEffects } from '../../lib/review-effects.js';
 import { assertReviewableVariant, gameVariant } from '../../lib/variant.js';
+import { createReviewArchive } from '../../lib/review-archive.js';
 import { rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY } from '../../lib/player-history.js';
 import { identityForGame } from '../../lib/identity.js';
 import { libraryFlip } from '../../lib/library-seat.js';
@@ -70,7 +71,7 @@ export function app(t, { url = 'https://extension.test/analysis.html#explore', h
 BADGE_APPEARANCES, BADGE_FONTS, CATEGORY_SYMBOLS, CATEGORY_SYMBOL_OPTIONS, categoryBadgeSymbol, cleanBadgeSymbols,
      LIBRARY_LIMIT: 1000, ANALYSIS_CACHE_LIMIT: 1000,
     CHECKMATE_BADGES, checkmateBadgeSvg, matedKingSquare, mateMark, createReviewEffects,
-assertReviewableVariant, gameVariant,
+assertReviewableVariant, gameVariant, createReviewArchive,
     rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY, identityForGame, libraryFlip,
     fullHdReferenceLayout, panelScale, panelGroupBounds, scalePanelGroup, movePanelGroup, createAccuracyNavigation,
     createSectionRail,
