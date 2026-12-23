@@ -13,6 +13,27 @@ import { createButtonPreviewService } from "./lib/button-preview-service.js";
 import { createPreviewRunner } from "./lib/preview-runner.js";
 import { rememberAccount, siteForUrl } from "./lib/identity.js";
 import { INTRO_NEW_INSTALL } from "./lib/learning-announcement.js";
+import { LANGUAGE_STORAGE_KEY } from "./lib/i18n/languages.js";
+import { workspaceMessages } from "./lib/i18n/workspace-messages.js";
+
+// The toolbar tooltip follows the interface language (upstream's, ported 2026-12-22): the
+// manifest's static title is the English fallback; the popup's picker and the analysis
+// page's flag both write the key, and every open context follows via storage.onChanged.
+// The string must byte-match the workspace catalog's English source.
+const toolbarTitle = "Chess Review — click to analyze this game";
+async function localizeToolbar(id) {
+  await browserAPI.action?.setTitle?.({ title: workspaceMessages(id)[toolbarTitle] ?? toolbarTitle });
+}
+browserAPI.storage?.onChanged?.addListener((changes, area) => {
+  if (area === "local" && changes[LANGUAGE_STORAGE_KEY]) {
+    localizeToolbar(changes[LANGUAGE_STORAGE_KEY].newValue).catch(() => {});
+  }
+});
+browserAPI.runtime.onStartup?.addListener(() => {
+  browserAPI.storage.local.get(LANGUAGE_STORAGE_KEY).then(stored => {
+    if (stored[LANGUAGE_STORAGE_KEY]) return localizeToolbar(stored[LANGUAGE_STORAGE_KEY]);
+  }).catch(() => {});
+});
 
 // Only a NEW installation gets the one-time intro tour; updates leave it off (upstream's
 // rule). A storage failure here fails closed: the tour simply never shows.

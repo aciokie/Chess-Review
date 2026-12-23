@@ -7,10 +7,13 @@ footer; the choice is stored under its own `language` key — never inside `sett
 used to guess one, and there is no first-use prompt.
 
 **Fork port status.** The engine, the workspace catalog, the **settings catalogs** and the
-**engine-explanation phrasebooks** are ported; the **toolbar popup** and the **analysis
-workspace + settings UI** are wired. Still not ported/wired:
+**engine-explanation phrasebooks** are ported; the **toolbar popup**, the **analysis
+workspace + settings UI** and the **toolbar tooltip** are wired. Still not ported/wired:
 
-- `lib/i18n/site-labels.js` (the in-page review buttons), wiring the **Progress page**,
+- the **content-script label system** (`lib/i18n/site-labels.js` + the background's
+  `reviewButtonLanguage` handler + the translation plumbing in `content.js` /
+  `button-preview-content.js` — the injected "Analyze with Chess Review" button and the
+  preview card labels stay English until it lands), wiring the **Progress page**,
   upstream's first-choice **notice card** (the "translations are new — help us" card shown
   once per language), and catalog rows for strings the fork added after the upstream port
   (badge settings, Dopamine, the archive, the tour — they fall back to English until rows
@@ -22,7 +25,9 @@ the placeholders are gone), the **engine-explanation phrasebooks** (`lib/i18n/ex
 English when none loads) and the **analysis page**: the flag toggle beside Settings opens
 the 16-language list, choosing applies in place (the game and layout stay exactly as they
 are), startup loads the saved choice, and `storage.onChanged` follows the popup's picker
-across tabs. The choice lives under its own `language` key — never inside `settings`.
+across tabs. The **toolbar tooltip** follows too (upstream's `localizeToolbar` in
+`background.js`; the manifest title is the English fallback). The choice lives under its
+own `language` key — never inside `settings`.
 
 Strings a catalog does not cover fall back to English — a half-covered page still works;
 it just shows English for the missing rows.
