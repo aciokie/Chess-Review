@@ -6,18 +6,17 @@ footer; the choice is stored under its own `language` key — never inside `sett
 "Reset all …" buttons and release resets cannot touch it. The browser's language is never
 used to guess one, and there is no first-use prompt.
 
-**Fork port status.** The engine, the workspace catalog, the **settings catalogs** and the
-**engine-explanation phrasebooks** are ported; the **toolbar popup**, the **analysis
-workspace + settings UI** and the **toolbar tooltip** are wired. Still not ported/wired:
+**Fork port status.** The engine, the workspace catalog, the **settings catalogs**, the
+**engine-explanation phrasebooks** and `lib/i18n/site-labels.js` are ported; the **toolbar
+popup**, the **analysis workspace + settings UI**, the **toolbar tooltip** and the
+**content-script button labels** are wired. Still not ported/wired:
 
-- the **content-script label system** (`lib/i18n/site-labels.js` + the background's
-  `reviewButtonLanguage` handler + the translation plumbing in `content.js` /
-  `button-preview-content.js` — the injected "Analyze with Chess Review" button and the
-  preview card labels stay English until it lands), wiring the **Progress page**,
-  upstream's first-choice **notice card** (the "translations are new — help us" card shown
-  once per language), and catalog rows for strings the fork added after the upstream port
-  (badge settings, Dopamine, the archive, the tour — they fall back to English until rows
-  exist; `tests/i18n.test.mjs` locks the row shapes).
+- wiring the **Progress page**, upstream's first-choice **notice card** (the "translations
+  are new — help us" card shown once per language), and catalog rows for strings the fork
+  added after the upstream port (badge settings, Dopamine, the archive, the tour — they fall
+  back to English until rows exist; `tests/i18n.test.mjs` locks the row shapes). The fork's
+  preview-card copy (its REASONS strings, "Game review preview", …) diverged from upstream's
+  card and needs its own rows before those translate.
 
 Wired 2026-12-22: the settings catalogs (`lib/i18n/messages/<id>.js`, upstream's verbatim —
 the placeholders are gone), the **engine-explanation phrasebooks** (`lib/i18n/explanations/<id>.js`
@@ -26,8 +25,13 @@ English when none loads) and the **analysis page**: the flag toggle beside Setti
 the 16-language list, choosing applies in place (the game and layout stay exactly as they
 are), startup loads the saved choice, and `storage.onChanged` follows the popup's picker
 across tabs. The **toolbar tooltip** follows too (upstream's `localizeToolbar` in
-`background.js`; the manifest title is the English fallback). The choice lives under its
-own `language` key — never inside `settings`.
+`background.js`; the manifest title is the English fallback), and so do the **injected
+game-page button labels**: the background's `reviewButtonLanguage` handler sends only the
+extension-owned `SITE_LABELS` into the isolated world, the preview controller tracks each
+button's English source and repaints on a language change (`setLabel`), and `content.js`
+routes every label through `setReviewLabel` — browser-proven ("Analyze with Chess Review" →
+"Mit Chess Review analysieren" → back). The choice lives under its own `language` key —
+never inside `settings`.
 
 Strings a catalog does not cover fall back to English — a half-covered page still works;
 it just shows English for the missing rows.

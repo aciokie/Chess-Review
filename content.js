@@ -344,6 +344,15 @@ setTimeout(handleShareFragment, 1200);
 // Whatever happens to the DOM, the toolbar icon and Ctrl+Shift+Y still run the exact same analysis —
 // the buttons are only a convenience layer over that.
 const FREE_REVIEW_LABEL = "Analyze with Chess Review";
+// Upstream's label plumbing (ported 2026-12-22): the preview controller holds the interface
+// language's translations of the extension-owned labels (the background sends only those),
+// so a language switch repaints every registered label. Without the controller the source
+// text is the label, exactly as before.
+function setReviewLabel(label, source) {
+  const preview = globalThis.ChessReviewButtonPreview;
+  if (preview?.setLabel) preview.setLabel(label, source);
+  else label.textContent = source;
+}
 
 const CC = {
   // Game-over modal.
@@ -384,7 +393,7 @@ function warnMarkupChanged(key, what) {
 
 function resetFreeReviewButton(btn, label) {
   btn.disabled = false;
-  label.textContent = FREE_REVIEW_LABEL;
+  setReviewLabel(label, FREE_REVIEW_LABEL);
   globalThis.ChessReviewButtonPreview?.refresh();
 }
 
@@ -414,11 +423,11 @@ function buildReviewButton(placement, mt = 14, mb = 3) {
   mark.append(logo);
   const label = document.createElement("span");
   label.className = "chess-analyzer-free-review-label";
-  label.textContent = FREE_REVIEW_LABEL;
+  setReviewLabel(label, FREE_REVIEW_LABEL);
   btn.append(mark, label);
   // The game review preview (accuracy + badge tally) mounts beneath this button once the game is
   // over. It is a convenience layer only: the button and the review work without it.
-  globalThis.ChessReviewButtonPreview?.register(btn, { getContext: reviewPreviewContext, api: browserAPI });
+  globalThis.ChessReviewButtonPreview?.register(btn, { getContext: reviewPreviewContext, api: browserAPI, label });
   let resetTimer = null;
 
   btn.addEventListener("click", () => {
@@ -426,7 +435,7 @@ function buildReviewButton(placement, mt = 14, mb = 3) {
     // Visual cue that the click registered: change text + disable (dims the button). Kept visible for
     // a fixed moment, then restored unconditionally so it can never get stuck. (Don't reset on the
     // background's reply — that fires almost instantly and made the cue flash by too fast to see.)
-    label.textContent = "Opening review…";
+    setReviewLabel(label, "Opening review…");
     clearTimeout(resetTimer);
     resetTimer = setTimeout(() => resetFreeReviewButton(btn, label), 5000);
     try {
@@ -435,12 +444,12 @@ function buildReviewButton(placement, mt = 14, mb = 3) {
       browserAPI.runtime.sendMessage({ type: "freeGameReview" }).catch(() => {
         clearTimeout(resetTimer);
         btn.disabled = false;
-        label.textContent = "Reload the page ↻";
+        setReviewLabel(label, "Reload the page ↻");
       });
     } catch (e) {
       clearTimeout(resetTimer);
       btn.disabled = false;
-      label.textContent = "Reload the page ↻";
+      setReviewLabel(label, "Reload the page ↻");
       // An existing content script is detached when the extension is reloaded. It cannot
       // reconnect itself; the tab must load once more to receive the new script.
       console.info("[Chess Analyzer] The extension was updated. Reload this tab to reconnect the review button.");

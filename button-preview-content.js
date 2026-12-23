@@ -60,6 +60,31 @@
   const failures = new Map();
   const logged = new Set();
 
+  // Interface language (upstream's, ported 2026-12-22): the background owns the catalogs and
+  // sends ONLY the extension-owned SITE_LABELS over `reviewButtonLanguage`; anything not in
+  // the map falls back to its English source. The injected button's labels are tracked here
+  // so a language switch (chosen in the popup or the analysis page) repaints them in place.
+  let labels = {}, languageRequest = 0;
+  const labelSources = new WeakMap();
+  const text = source => Object.hasOwn(labels, source) ? labels[source] : source;
+  function setLabel(label, source) {
+    labelSources.set(label, source);
+    label.textContent = text(source);
+  }
+  async function setLanguage(id) {
+    const request = ++languageRequest;
+    let next;
+    if (id && id !== "en") {
+      try { next = await api.runtime.sendMessage({ type: "reviewButtonLanguage" }); } catch { /* stay English */ }
+    }
+    if (request !== languageRequest) return;
+    labels = next || {};
+    for (const entry of entries) {
+      if (entry.label) setLabel(entry.label, labelSources.get(entry.label));
+    }
+    renderAll();
+  }
+
   function h(tag, props = {}, ...children) {
     const node = document.createElement(tag);
     for (const [name, value] of Object.entries(props)) {
@@ -135,7 +160,8 @@
 
   function sideRow(side, result) {
     const accuracy = number(result.accuracy?.[side]);
-    const name = (result.players?.[side] || (side === "w" ? "White" : "Black"));
+    // The fallback color names are extension-owned labels the catalog covers.
+    const name = (result.players?.[side] || (side === "w" ? text("White") : text("Black")));
     const row = h("div", { class: "chess-review-preview-side", "data-side": side },
       h("div", { class: "chess-review-preview-line" },
         h("span", { class: "chess-review-preview-name", text: name }),
@@ -342,12 +368,21 @@
     if (existing) { refresh(); return; }
     if (!storageBound) {
       storageBound = true;
-      // A review saved while the page is open upgrades the estimate to the real numbers.
+      // A review saved while the page is open upgrades the estimate to the real numbers;
+      // a language chosen anywhere (the popup, the analysis page's flag) repaints our labels.
       try { api.storage?.onChanged?.addListener((changes, area) => {
-        if (area === "local" && (changes.libraryRevision || changes.library)) refresh(true);
+        if (area !== "local") return;
+        if (changes.libraryRevision || changes.library) refresh(true);
+        if (changes.language) void setLanguage(changes.language.newValue);
       }); } catch { /* no storage events → the estimate simply stays */ }
+      try { Promise.resolve(api.storage.local?.get("language")).then(stored => {
+        if (stored?.language && !languageRequest) void setLanguage(stored.language);
+      }).catch(() => { /* no storage → English */ }); } catch { /* ditto */ }
     }
-    entries.add({ button, card: null, getContext: options.getContext });
+    entries.add({ button, card: null, getContext: options.getContext, label: options.label || null });
+    // The builder sets the label's text before registering; record it as its English source
+    // so a later language switch can repaint (upstream's register does the same).
+    if (options.label) setLabel(options.label, options.label.textContent);
     refresh();
   }
 
@@ -369,7 +404,7 @@
     } catch { /* no observer → the page's own scans still call refresh */ }
   }
 
-  globalThis.ChessReviewButtonPreview = { register, refresh };
+  globalThis.ChessReviewButtonPreview = { register, refresh, setLabel };
 
   addEventListener("pagehide", () => {
     cancelPending();
