@@ -39,7 +39,7 @@ test('the settings panel renders one category at a time with a picker', (t) => {
 test('each category renders its own sections and a reset', (t) => {
   const a = withApp(t);
   a.call('selectSettingsCategory', 'review');
-  assert.deepEqual(heads(a), ['Coach', 'Insights', 'Coach panel badge']);
+  assert.deepEqual(heads(a), ['Review mode', 'Coach', 'Insights', 'Coach panel badge']);
   assert.match(a.dom.window.document.querySelector('.set-category .lib-dd-btn').textContent, /Review & Coach/);
   a.call('selectSettingsCategory', 'sound');
   assert.deepEqual(heads(a), ['General', 'Move', 'Capture', 'Check', 'Castle', 'Brilliant move']);

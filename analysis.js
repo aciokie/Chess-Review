@@ -6,6 +6,7 @@
 import { Chess } from "./lib/chess.js";
 import { Engine } from "./engine/uci.js";
 import { CHECKMATE_BADGES, checkmateBadgeSvg, matedKingSquare, mateMark } from "./lib/mate-mark.js";
+import { createReviewEffects } from "./lib/review-effects.js";
 import { NativeEngine, nativeMessagingSupported, probeNativeHost, NATIVE_SCORING_CAPABILITY } from "./engine/native.js";
 import { flagCodeForCountryId, countryNameForId } from "./flags.js";
 import { browserAPI } from "./browser-compat.js";
@@ -427,6 +428,10 @@ const DEFAULT_SETTINGS = {
   // Upstream defaults to "slab"; the fork keeps "rounded" — byte-identical to the glyph it
   // hardcoded before the adoption, so nobody's board changes. Display-only, like the others.
   checkmateBadge: "rounded",
+  // The review's presentation mode (upstream's review-effects, adopted 2026-12-22):
+  // "normal" = the fork's standard review; "dopamine" = vivid colors + board celebration
+  // effects + the styled commentary column. Upstream's own default; display-only.
+  reviewMode: "normal",
   // Start with Honeywood (persisted as "maple") and bundled Cburnett pieces.
   boardTheme: "maple", pieceStyle: "image", sound: true,
   // Board frame: a decorative bezel drawn around the playing area (Visual - Board / Pieces).
@@ -543,6 +548,9 @@ function migrateBadgeSettings(settings) {
   if (!Object.hasOwn(BADGE_FONTS, settings.badgeFont)) settings.badgeFont = DEFAULT_SETTINGS.badgeFont;
   settings.badgeSymbols = cleanBadgeSymbols(settings.badgeSymbols);
   if (!Object.hasOwn(CHECKMATE_BADGES, settings.checkmateBadge)) settings.checkmateBadge = DEFAULT_SETTINGS.checkmateBadge;
+  // The presentation mode joins the same display-only family: an unknown value (or a save
+  // from before the adoption) falls back to the standard review.
+  if (settings.reviewMode !== "dopamine") settings.reviewMode = "normal";
 }
 // The engine panel shows up to this many candidate lines (searched on demand for the viewed position).
 const ENGINE_MAX_LINES = 4;
@@ -2830,6 +2838,7 @@ function toggleReorganize() {
   }
   cancelPanelGesture?.();
   S.reorganize = !S.reorganize;
+  if (S.reorganize) reviewEffects.clear();   // effects never play inside the free canvas
   if (!S.reorganize) selectedPanels.clear();
   UI.canvas.classList.toggle("reorganizing", S.reorganize);
   if (S.reorganize && UI.settings) UI.settings.hidden = true; // move the settings panel out of the way
@@ -3216,6 +3225,16 @@ function paintBoard() {
   }
   S._occ = newOcc;
   if (boardEl) mateMark(boardEl, sqByName[mated], mated, S.flipped, S.settings);
+  // Dopamine effects (upstream's integration point, adapted): fire on the FIRST result for a
+  // position — the module dedupes on the key, so repaints and later corrections never replay
+  // it. The fork has no embedded learning workspace (Learn is its own page), so that guard
+  // from upstream's condition is simply absent.
+  reviewEffects.update(boardEl, {
+    key: JSON.stringify([S.pgn, S.idx, S.analysisMode, S.variation?.idx, pos.fen]),
+    category: cls, square: pos.to, flipped: S.flipped,
+    enabled: S.settings.reviewMode === "dopamine" && !S.practice && !S.reorganize && !S.blank,
+    motion: S.settings.uiAnim !== false,
+  });
   renderBestArrow();
   renderUserArrows();
   renderThreatArrow();
@@ -5147,7 +5166,13 @@ function playedMoveExplanation(ply) {
 }
 // Commentary for the move on the mainline at S.idx.
 function renderMoveComment() {
-  const body = el("div", { class: "ip-body" });
+  // Dopamine mode restyles the commentary column (lib/review-effects.css keys off the class
+  // and the category dataset). Upstream's full dopamine renderer (engine-line chips, threat
+  // panel) belongs to its refactored comment engine and is NOT ported — the fork keeps its
+  // own commentary; only the presentation layer comes over.
+  const dopamine = S.settings.reviewMode === "dopamine";
+  const body = el("div", { class: "ip-body" + (dopamine ? " dopamine-comment" : "") });
+  if (dopamine) body.dataset.moveCategory = S.classif[S.idx] || "";
   if (S.idx === 0) {
     // Mirror a move comment's layout: an empty head row keeps the panel the same height, and the
     // note uses .ip-text so it shares the move comment's font/colour/position.
@@ -5171,8 +5196,10 @@ function renderMoveComment() {
 
   const head = el("div", { class: "ip-head" });
   if (cfg) head.append(el("img", { class: "ip-badge", src: qIcon(cls), alt: "", draggable: "false" }));
-  // Special coach phrasing can omit the category, so name it beside the move.
-  const sanDisplay = !S.settings.coachPlain && cfg ? `${san} ${categoryName(cls)}` : san;
+  // Special coach phrasing can omit the category, so name it beside the move. Dopamine names
+  // it with a middle dot (upstream's styling pairs the larger colored move with the category).
+  const sanDisplay = dopamine && cfg ? `${san} · ${categoryName(cls)}`
+    : !S.settings.coachPlain && cfg ? `${san} ${categoryName(cls)}` : san;
   head.append(el("span", { class: "ip-move" }, sanDisplay));
   // Score within the category (0-10), a finer reading than the category alone; never an input to accuracy.
   const grade = S.analysisMode ? activePos()?.moveGrade : S.moveGrades?.[S.idx];
@@ -5188,9 +5215,10 @@ function renderMoveComment() {
   if (evTxt) head.append(el("span", { class: "ip-eval " + (evCp >= 0 ? "pos" : "neg") }, evTxt));
   body.append(head);
 
-  // Pick the line once per (ply + coach): a fresh signature → choose + type; otherwise reuse the
-  // shown text (so unrelated re-renders don't re-pick or re-animate, and a coach switch re-types).
-  const sig = "m:" + S.idx + ":" + (S.settings.coach || "");
+  // Pick the line once per (ply + coach + mode): a fresh signature → choose + type; otherwise
+  // reuse the shown text (so unrelated re-renders don't re-pick or re-animate, and a coach
+  // switch or a review-mode switch re-types).
+  const sig = "m:" + S.idx + ":" + (S.settings.coach || "") + ":" + (dopamine ? "dopamine" : "normal");
   const fresh = sig !== _ipSig;
   if (fresh) {
     let sentence = S.coach ? coachMoveSentence(S.idx) : null;
@@ -5457,6 +5485,10 @@ const overviewReveal = createOverviewReveal({ requestFrame: callback => requestA
 // shows a decision's move when an insight value is hovered. The preview is decoration — any
 // pointerdown, blur, hidden tab, Escape or navigation cancels it (upstream's global guards).
 const movePreview = createMovePreview();
+// The Dopamine review mode's board effects (upstream's lib/review-effects.js, adopted
+// 2026-12-22): presentation only — it consumes the existing categories and never changes
+// grading. Default OFF ("normal"), so the fork's current review is untouched.
+const reviewEffects = createReviewEffects(document);
 document.addEventListener("pointerdown", () => movePreview.cancel(), true);
 window.addEventListener("blur", () => movePreview.cancel());
 document.addEventListener("visibilitychange", () => { if (document.hidden) movePreview.cancel(); });
@@ -7370,7 +7402,7 @@ async function resetVisualSettings() {
 }
 // Review & Coach: the commentary and the character. The reset reloads the coach bank, so the default
 // personality comes back with its own voice settings.
-const REVIEW_SETTING_KEYS = ["coach", "coachPlain", "insightFont", "engineExplanations", "badgeAppearance", "badgeFont", "badgeSymbols"];
+const REVIEW_SETTING_KEYS = ["coach", "coachPlain", "insightFont", "engineExplanations", "badgeAppearance", "badgeFont", "badgeSymbols", "reviewMode"];
 async function resetReviewSettings() {
   await resetSettingKeys(REVIEW_SETTING_KEYS);
   S.coach = null;
@@ -7498,6 +7530,11 @@ function coachBadgeSection() {
 }
 function reviewSettings() {
   return el("div", {},
+    section("Review mode",
+      seg("Mode", "reviewMode", ["normal", "dopamine"],
+        "Normal is the standard review. Dopamine is the presentation mode: vivid board colors, celebration effects on big moves and a styled commentary column. It changes nothing about scoring or classification.",
+        (v) => (v === "dopamine" ? "Dopamine" : "Normal")),
+    ),
     section("Coach",
       el("div", { class: "set-row hint" }, el("span", { class: "set-note" }, "Who appears and narrates. Switch any time — the new coach picks up right where you are.")),
       coachPicker(),
@@ -8314,7 +8351,8 @@ async function setSetting(key, value) {
   if (key === "showThreat") renderThreatArrow();
   if (key === "engineExplanations" || key === "loaderStyle") renderReview();
   // The coach-panel disc reads these at render time — repaint the panel so the change shows.
-  if (key === "badgeAppearance" || key === "badgeFont" || key === "badgeSymbols") renderReview();
+  // reviewMode joins: the commentary column's styling is chosen at render time too.
+  if (key === "badgeAppearance" || key === "badgeFont" || key === "badgeSymbols" || key === "reviewMode") renderReview();
   // The board's mate badge lives outside the render cycle — refresh its layer in place.
   if (key === "checkmateBadge") refreshMateBadgeStyle();
   if (key === "loaderStyle") renderStats();
@@ -8416,10 +8454,15 @@ async function setEngineSetting(key, value) {
 }
 function applySettings() {
   const r = document.documentElement;
-  // Only the dark theme is supported now — force it (also for old saved "light").
+  // Only the dark theme is supported now - force it (also for old saved "light").
   S.settings.theme = "dark";
   r.setAttribute("data-theme", "dark");
   r.setAttribute("data-density", S.settings.density);
+  // The Dopamine mode's CSS hangs off this attribute (lib/review-effects.css); leaving it
+  // also stops any in-flight effect the moment the mode (or the animations) switches off.
+  const dopamine = S.settings.reviewMode === "dopamine";
+  r.dataset.reviewMode = dopamine ? "dopamine" : "normal";
+  if (!dopamine || S.settings.uiAnim === false) reviewEffects.clear();
   const a = S.settings.accent === "custom"
     ? accentFromHex(S.settings.accentCustom)
     : (ACCENTS[S.settings.accent] || ACCENTS["#7fb45f"]);
@@ -9562,6 +9605,7 @@ function mainlineNavigationLimit() {
 }
 function go(to) {
   movePreview.cancel();
+  reviewEffects.clear();
   const prev = S.idx;
   // While analysis runs, navigation stops at the furthest completed evaluation; when it is finished
   // the whole game is free.
@@ -10110,6 +10154,7 @@ function restoreImportDepth() {
 }
 async function applyGame(payload) {
   movePreview.cancel();
+  reviewEffects.clear();
   libraryImport?.gameReset();
   restoreImportDepth();
   const overrides = importEngineOverrides(payload.meta);

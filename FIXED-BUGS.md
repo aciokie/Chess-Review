@@ -19,6 +19,43 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 9) — Dopamine review mode adopted; the audit closed presentation candidate #6
+
+### 22. Switching the review mode repainted the attribute and palette but left the commentary stale
+- **What was broken:** `setSetting("reviewMode", …)` ran `applySettings` (root attribute + CSS
+  palette flipped instantly) but no branch re-rendered the review panel — the insight column
+  kept the previous mode's markup (no `dopamine-comment` class, no category dataset, plain
+  SAN) until something else happened to repaint it.
+- **How it was caught:** the browser check asserted the styled commentary right after the
+  switch and failed on `styled:false` while the attribute/palette checks passed — the split
+  symptom pointed straight at the missing render branch.
+- **Fix:** `reviewMode` joined the render-time branch beside the badge keys (the commentary's
+  styling is chosen at render time, like the coach disc's). Verified in the same harness:
+  switch on → styled + dotted SAN + category dataset; switch off → all clear.
+- **Verification:** `tests/review-effects.test.mjs` (5: overlay lifecycle/dedupe, book+forced
+  never celebrate + motion-off, default untouched, full mode cycle, migration fallback) +
+  `tmp-ext-test/dopamine-browser.mjs` (real review: default untouched → Dopamine applies
+  attribute/palette/commentary/persistence → the effect plays on a fresh result → switching
+  back clears everything; clean console). Full suite 1,127 / 117 suites green.
+
+### Audit results that closed candidate #6 (no code, recorded so it is not re-audited)
+- **`lib/fluid-actions.js` — skip:** `git grep` over upstream finds the module's definition
+  and **no consumer at all** (dead upstream); the fork's learn-nav already carries its own
+  inline `data-fluid` implementation. Nothing to port.
+- **`lib/category-label.js` — skip for now:** its only upstream consumer is the board-hover
+  badge tip (`badgeTooltip` feature, itself not ported); the fork's `q-tip` covers the tooltip
+  niche with the static icons the owner keeps. Porting it would mean changing a surface's
+  look or building the tooltip feature first — documented, not forced.
+- **`lib/review-effects.js` + `.css` — adopted:** default `reviewMode:"normal"` (upstream's
+  own default) keeps the fork's review byte-identical; the mode is opt-in. Upstream's full
+  dopamine *comment renderer* (engine-line chips, threat panel) belongs to its refactored
+  comment engine and was NOT ported — the fork keeps its commentary, taking only the
+  presentation layer (class + dataset + the dotted SAN). The coach-replies coupling
+  (`coachEngineReplies ?? reviewMode==="dopamine"`) is also not ported: the fork's coach
+  defaults stay independent.
+
+---
+
 ## 2026-12-22 (slice 8) — checkmate-badge adoption (lib/mate-mark.js) + Learn's ignored fifth argument
 
 ### 21. Learn passed a style option to `mateMark` — and the fork's ancestor `mate-mark.js` silently dropped it
