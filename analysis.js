@@ -7,6 +7,7 @@ import { Chess } from "./lib/chess.js";
 import { Engine } from "./engine/uci.js";
 import { CHECKMATE_BADGES, checkmateBadgeSvg, matedKingSquare, mateMark } from "./lib/mate-mark.js";
 import { createReviewEffects } from "./lib/review-effects.js";
+import { mountLearningAnnouncement } from "./lib/learning-announcement.js";
 import { NativeEngine, nativeMessagingSupported, probeNativeHost, NATIVE_SCORING_CAPABILITY } from "./engine/native.js";
 import { flagCodeForCountryId, countryNameForId } from "./flags.js";
 import { browserAPI } from "./browser-compat.js";
@@ -4650,9 +4651,25 @@ function typeWrite(node, text) {
 function openingStrip() {
   const o = (S.analysisMode && S.variation ? variationOpening() : S.opening);
   const line = o ? `${o.eco}${o.eco && o.name ? " · " : ""}${o.name}` : "Opening unknown";
-  return el("div", { class: "ip-opening", title: line },
+  const strip = el("div", { class: "ip-opening", title: line },
     el("span", { class: "ip-op-ic", html: ICONS.book || "" }),
     el("span", { class: "ip-op-txt" }, line));
+  // The inline engine-explanations switch (upstream's .ip-explanations-toggle, ported
+  // 2026-12-22): at the end of this flex row so the coach-clear padding keeps working.
+  // Hidden during practice, where explanations are hidden anyway. The install tour's
+  // final step demonstrates this exact switch.
+  if (!S.practice) {
+    strip.append(el("button", { type: "button", class: "ip-explanations-toggle", role: "switch",
+      "aria-checked": String(!!S.settings.engineExplanations),
+      "aria-label": "Engine explanations", title: "Engine explanations",
+      onclick: async () => {
+        await setSetting("engineExplanations", !S.settings.engineExplanations);
+        document.querySelector(".ip-opening .ip-explanations-toggle")?.focus();
+      } },
+      el("span", { class: "ip-toggle-track", "aria-hidden": "true" },
+        el("span", { class: "ip-toggle-thumb" }, el("span", { class: "ip-toggle-tick" })))));
+  }
+  return strip;
 }
 /* ---------------- Coach personalities ----------------
    Each coach is a phrase bank (data/coaches/<id>.json) keyed to game events. We resolve the most
@@ -4732,6 +4749,8 @@ const COACH_QUALITY_EMOTION = {
   forced: "neutral",
 };
 let _coachFrame = null;        // the live <iframe>, or null when hidden
+// The one-time install tour's controller (upstream's lib/learning-announcement.js), or null.
+let learningAnnouncement = null;
 let _coachReady = false;       // iframe loaded → safe to postMessage
 let _coachId = null;           // which rig is currently mounted
 let _coachIdleT = null, _coachGlanceT = null, _coachIdleStarted = false;
@@ -10527,6 +10546,16 @@ async function resetLegacyZoom() {
     // Fit the desktop composition or custom canvas; narrow windows retain the responsive grid.
     initTabZoom();
     requestAnimationFrame(alignPlayers); // measure the board after the first layout
+    // The one-time install tour (upstream's lib/learning-announcement.js, ported 2026-12-22):
+    // it claims through an origin-wide lock, so two tabs can never both show it, and the
+    // screen preview never mounts it (its storage is a memory copy of the real one).
+    if (!VIEWPORT_PREVIEW) learningAnnouncement = mountLearningAnnouncement({
+      document, storage: browserAPI.storage.local,
+      motion: () => S.settings.uiAnim !== false,
+      setEngineExplanations: async (on) => {
+        if (!!S.settings.engineExplanations !== !!on) await setSetting("engineExplanations", on);
+      },
+    });
   } catch (err) {
     const e = document.getElementById("error");
     e.hidden = false;

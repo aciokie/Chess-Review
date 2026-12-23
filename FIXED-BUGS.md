@@ -19,6 +19,39 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 10) — the one-time install tour (learning-announcement) + its inline switch
+
+### Session record: shipped code clean; the hunt's finds were all in the check harness
+- **What was built:** upstream's `lib/learning-announcement.js` (verbatim except the step list —
+  upstream's Learn step is removed because this fork's Learn lives behind the extension icon and
+  the analysis page's rail Learn button is a deliberate placeholder a tour step could not
+  honestly demo), the install-only gating (`background.js` onInstalled → `INTRO_NEW_INSTALL`),
+  the mount in `main()` (never in the screen preview; the origin-wide lock makes double-showing
+  impossible), and the inline `.ip-explanations-toggle` switch in the opening strip that the
+  tour's final step demonstrates (upstream positions its button absolutely in its heading; the
+  fork places it at the end of the opening flex row so the coach-clear padding keeps working).
+- **The hunt (shipped code):** the claim/lock/persistence path is upstream's, locked by the
+  ported suite's 38 tests (fail-closed on every storage/lock failure, exactly-once across 12
+  simultaneous claims, updating users never shown). No shipped defect found. The fork's
+  `setEngineExplanations` callback adds a no-op guard (the module's claim-time `(false)` call
+  does not re-render when explanations are already off — the fork default).
+- **The finds (tests/tooling, all fixed):** (1) a test awaited `blank.ready` — a property the
+  setup helper does not expose — so the dismissal fired mid-claim (`controller.ready` was the
+  real handle); (2) three engine-app tests called the `gotIt()` getter without `.click()`, so
+  nothing was ever clicked; (3) both browser-check polls returned their FIRST sample instead of
+  polling until the condition (the demo delay and the choreography's aria-disabled both outlast
+  the first read); (4) a nested promise in a check result serialized as `{}`. Each was caught by
+  an assertion doing its job — recorded because the pattern (a helper that *looks* like it waits
+  but does not) cost four debug cycles.
+- **Verification:** `tests/learning-announcement.test.mjs` (38: upstream's claim/lock/persistence
+  suite verbatim + the fork's two-step flow, deferred-card, morph, paced-demo and dismissal
+  tests) + `tmp-ext-test/intro-tour-browser.mjs` (real browser, new-install marker seeded:
+  step 1 highlights Playstyle → the demonstration turns engine explanations ON by itself and
+  slides the switch → Got it closes → reopening never shows it → the switch toggles standalone
+  with persistence; clean console). Full suite 1,165 tests / 118 suites green.
+
+---
+
 ## 2026-12-22 (slice 9) — Dopamine review mode adopted; the audit closed presentation candidate #6
 
 ### 22. Switching the review mode repainted the attribute and palette but left the commentary stale

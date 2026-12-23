@@ -12,6 +12,16 @@ import { browserAPI } from "./browser-compat.js";
 import { createButtonPreviewService } from "./lib/button-preview-service.js";
 import { createPreviewRunner } from "./lib/preview-runner.js";
 import { rememberAccount, siteForUrl } from "./lib/identity.js";
+import { INTRO_NEW_INSTALL } from "./lib/learning-announcement.js";
+
+// Only a NEW installation gets the one-time intro tour; updates leave it off (upstream's
+// rule). A storage failure here fails closed: the tour simply never shows.
+browserAPI.runtime.onInstalled.addListener(details => {
+  if (details?.reason !== "install") return;
+  Promise.resolve(browserAPI.storage.local.set({ [INTRO_NEW_INSTALL]: true })).catch(err => {
+    console.warn("[Chess Review] new-install marker could not be saved:", err);
+  });
+});
 
 // Apply any user-customized launch shortcut (overrides manifest.json's static suggested_key).
 // Runs once when the service worker starts. Firefox MV3 has no commands API; guard with typeof.
