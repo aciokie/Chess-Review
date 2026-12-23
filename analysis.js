@@ -8,6 +8,7 @@ import { Engine } from "./engine/uci.js";
 import { CHECKMATE_BADGES, checkmateBadgeSvg, matedKingSquare, mateMark } from "./lib/mate-mark.js";
 import { createReviewEffects } from "./lib/review-effects.js";
 import { mountLearningAnnouncement } from "./lib/learning-announcement.js";
+import { assertReviewableVariant, gameVariant } from "./lib/variant.js";
 import { NativeEngine, nativeMessagingSupported, probeNativeHost, NATIVE_SCORING_CAPABILITY } from "./engine/native.js";
 import { flagCodeForCountryId, countryNameForId } from "./flags.js";
 import { browserAPI } from "./browser-compat.js";
@@ -1141,29 +1142,18 @@ function parseClocks(pgn) {
     return t;
   })];
 }
-// Variant games (Chess960, Crazyhouse, Atomic …) use rules chess.js and the engine setup here do not
-// implement, so they would load wrongly or fail midway. Refuse them up front with a clear message.
-// "Standard" and "From Position" are ordinary chess; a missing Variant tag means standard.
-function assertStandardChess(pgn) {
-  const variant = (parseHeaders(pgn).Variant || "").trim();
-  if (variant && !/^(standard|chess|from position)$/i.test(variant)) {
-    throw new Error(`This game is a ${variant} game. Only standard chess can be reviewed.`);
-  }
-}
+// Variants: the bundled Stockfish plays standard chess AND Chess960 (including custom start
+// positions), so games in those are reviewable; every other variant changes what a legal move or
+// a win is and is refused up front by name (upstream's lib/variant.js, adopted 2026-12-22 — this
+// replaced the old standard-only header check AND the interim headerless-960 refusal from the
+// chess.js adoption slice).
 function buildPositions(pgn) {
-  assertStandardChess(pgn);
+  assertReviewableVariant({ pgn });
   const c = new Chess(); c.loadPgn(pgn);
   const moves = c.history({ verbose: true });
   // No moves → keep whatever position the PGN set up (a [FEN] header for a pasted FEN), not the
   // standard start. With moves, the start is the position before the first one.
   const startFen = moves.length ? moves[0].before : c.fen();
-  // The header check above cannot see a headerless 960 game ([SetUp]/[FEN] with nonstandard
-  // castling rooks) — the 960-capable chess.js now parses it cleanly instead of failing. The
-  // STARTING position is the authority (a 960 game can lose all castling rights mid-game and
-  // report standard at the end), so refuse there with the same message the header produces.
-  if (new Chess(startFen).isChess960()) {
-    throw new Error("This game is a Chess960 game. Only standard chess can be reviewed.");
-  }
   
   // Replay the game move by move to track draw conditions at each position.
   // This correctly detects threefold repetition, 50-move rule, etc.
@@ -1188,7 +1178,11 @@ function buildPositions(pgn) {
     const fen = mv.after;
     
     const draw = getDrawType(replay);
-    pos.push({ fen, san: mv.san, from: mv.from, to: mv.to, color: mv.color, promotion: mv.promotion || "", captured: mv.captured || "", draw });
+    // A Chess960 castle is recorded king-takes-rook; the squares the UI highlights and badges
+    // belong to the KING's move, so `to` carries kingTo and the raw recorded square rides along
+    // as castleTo (the follow-the-mainline check accepts either played shape — upstream's
+    // isLegalTarget rule). For standard moves kingTo === to, so this is a no-op there.
+    pos.push({ fen, san: mv.san, from: mv.from, to: mv.kingTo || mv.to, castleTo: mv.kingTo && mv.kingTo !== mv.to ? mv.to : null, color: mv.color, promotion: mv.promotion || "", captured: mv.captured || "", draw });
   }
   return pos;
 }
@@ -3720,6 +3714,8 @@ function renderSelection() {
   for (const m of legalTargets(activePos().fen, from)) {
     const t = sqByName[m.to]; if (!t) continue;
     t.classList.add(m.captured || m.flags.includes("e") ? "legal-cap" : "legal");
+    // A Chess960 castle also offers the king's destination square (m.to is the rook's square).
+    if (m.kingTo && m.kingTo !== m.to && m.kingTo !== from) sqByName[m.kingTo]?.classList.add("legal");
   }
 }
 
@@ -3853,7 +3849,7 @@ function applyUserMove(from, to, animate = true, promotion = null) {
   let c, mv;
   try { c = new Chess(fen); mv = c.move({ from, to, promotion: promotion || "q" }); } catch { mv = null; }
   if (!mv) { S.selectedSq = null; renderSelection(); return; }
-  const node = { fen: c.fen(), san: mv.san, from: mv.from, to: mv.to, color: mv.color, promotion: mv.promotion || "", captured: mv.captured || "", eval: null, best: null };
+  const node = { fen: c.fen(), san: mv.san, from: mv.from, to: mv.kingTo || mv.to, castleTo: mv.kingTo && mv.kingTo !== mv.to ? mv.to : null, color: mv.color, promotion: mv.promotion || "", captured: mv.captured || "", eval: null, best: null };
   // Live board: a move from the end of the line is a move in the game, not a variation. Moving from
   // an earlier ply still starts a variation, which is what makes reviewing the live game possible
   // without ending it.
@@ -3865,7 +3861,9 @@ function applyUserMove(from, to, animate = true, promotion = null) {
     // Following the recorded game stays on the mainline, including over positions whose evaluation is
     // still pending - only a *different* legal move starts a variation (upstream d79a1e58).
     const nextMain = S.positions[S.idx + 1];
-    if (nextMain && nextMain.from === from && nextMain.to === to
+    // A Chess960 castle may be played onto the king's destination OR onto its rook (the recorded
+    // square) — both shapes follow the mainline instead of forking a variation.
+    if (nextMain && nextMain.from === from && (nextMain.to === to || nextMain.castleTo === to)
       && (nextMain.promotion || "") === (mv.promotion || "")) {
       S.selectedSq = null; go(S.idx + 1); return;
     }
@@ -10221,7 +10219,9 @@ async function applyGame(payload) {
   S.progress = 0;
   S.completed = 0;
   S.analysisError = null;
-  S.openingHeader = deriveOpening(S.headers);
+  // Chess.com still tags Chess960 games with a standard-opening name, yet an opening name
+  // describes the standard start (upstream's rule): a 960 game gets no opening.
+  S.openingHeader = gameVariant({ pgn: S.pgn }).key === "chess960" ? null : deriveOpening(S.headers);
   S.opening = S.openingHeader;
   const { players, meSide, playerKnown } = derivePlayers(S.headers, S.meta, S.username);
   S.players = players;

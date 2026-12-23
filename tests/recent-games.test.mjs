@@ -204,7 +204,7 @@ test('describeEntry labels a Lichess draw ("1/2-1/2") and a Chess.com draw ("½-
   assert.equal(describeEntry({ white: 'Ana', black: 'Bob', result: '*' }, 'ana').mine, ''); // unfinished: no label
 });
 
-/* ---------------- variants are never listed (the analyzer only handles standard chess) ---------------- */
+/* ---------------- variants: standard AND Chess960 are listed; the rest never are ---------------- */
 
 import { isStandardVariant } from '../recent-games.js';
 import { parseLichessGameId } from '../lichess.js';
@@ -220,11 +220,17 @@ test('a Lichess variant game is dropped from the list', () => {
   assert.equal(lichessGameToEntry(pgn), null);
 });
 
-test('Chess.com non-standard rules are dropped, standard ones kept', () => {
+test('a Lichess Chess960 game is listed since 960 became reviewable', () => {
+  const pgn = liGame({ id: 'abcd1234', white: 'a', black: 'b', result: '1-0', date: '2026.10.01', time: '10:00:00', tc: '300+0', elo: 1500 })
+    .replace('[Event', '[Variant "Chess960"]\n[Event');
+  assert.ok(lichessGameToEntry(pgn), 'Chess960 is reviewable');
+});
+
+test('Chess.com chess960 games are listed since 960 became reviewable; unplayable variants are not', () => {
   const base = ccGame({ id: 111111, white: 'a', whiteResult: 'win', black: 'b', blackResult: 'resigned', endTime: 1700000000 });
   assert.ok(chessComGameToEntry({ ...base, rules: 'chess' }));
   assert.ok(chessComGameToEntry(base)); // no rules field → assume standard
-  assert.equal(chessComGameToEntry({ ...base, rules: 'chess960' }), null);
+  assert.ok(chessComGameToEntry({ ...base, rules: 'chess960' }), 'Chess960 is reviewable');
   assert.equal(chessComGameToEntry({ ...base, rules: 'bughouse' }), null);
 });
 

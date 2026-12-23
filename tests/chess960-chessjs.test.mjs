@@ -136,18 +136,19 @@ test('put()/remove() keep a capturable ep square and drop a dead one (the fixed 
   assert.equal(e.fen().split(' ')[3], '-', 'an un-capturable ep is dropped by put()');
 });
 
-test('buildPositions refuses a headerless Chess960 start (the analysis.js gate)', t => {
+test('buildPositions accepts Chess960 games and refuses the unplayable variants', t => {
   const a = app(t);
-  // No [Variant] header — only [SetUp]/[FEN]. The 960-capable chess.js parses it; the gate
-  // must refuse it from the starting position, with the same message the header produces.
-  assert.throws(() => a.call('buildPositions',
-    '[SetUp "1"]\n[FEN "bbrnqnkr/pppppppp/8/8/8/8/PPPPPPPP/BBRNQNKR w HChc - 0 1"]\n\n1. b3 e5 *'),
-  /Chess960/);
-  // A standard game with moves still loads through the same path.
+  // Headerless 960 ([SetUp]/[FEN] with Shredder-style rights) loads — 960 is reviewable since
+  // the variant.js adoption (2026-12-22), which replaced the old standard-only refusal.
+  assert.ok(a.call('buildPositions',
+    '[SetUp "1"]\n[FEN "bbrnqnkr/pppppppp/8/8/8/8/PPPPPPPP/BBRNQNKR w HChc - 0 1"]\n\n1. b3 e5 *').length >= 2);
+  // A tagged 960 game loads too.
+  assert.ok(a.call('buildPositions', '[Variant "Chess960"]\n\n1. e4 *').length >= 2);
+  // Variants the engine cannot play are refused by name.
+  assert.throws(() => a.call('buildPositions', '[Variant "Crazyhouse"]\n\n1. e4 *'), /Crazyhouse/);
+  assert.throws(() => a.call('buildPositions', '[Variant "Atomic"]\n\n1. e4 *'), /Atomic/);
+  // A standard game and a pasted standard FEN position are unaffected.
   assert.equal(a.call('buildPositions', '1. e4 e5 2. Nf3 Nc6 *').length, 5);
-  // The [Variant] header check still fires first for tagged games.
-  assert.throws(() => a.call('buildPositions', '[Variant "Chess960"]\n\n1. e4 *'), /Chess960/);
-  // A pasted standard FEN position is unaffected.
   assert.equal(a.call('buildPositions',
     '[SetUp "1"]\n[FEN "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1"]\n\n*').length, 1);
 });

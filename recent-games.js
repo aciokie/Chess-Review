@@ -8,6 +8,7 @@
 // Everything here is injectable-fetch based, so tests run with real Response objects and no network.
 
 import { parseGameId, gameMeta } from "./chesscom.js";
+import { gameVariant } from "./lib/variant.js";
 
 export const RECENT_MAX = 30;
 
@@ -141,7 +142,7 @@ export function lichessGameToEntry(pgn) {
   const site = pgnHeader(pgn, "Site");
   const gameId = (parseLichessSiteId(site) || pgnHeader(pgn, "GameId") || "").slice(0, 8);
   if (!gameId) return null;
-  if (!isStandardVariant(pgnHeader(pgn, "Variant"))) return null; // the analyzer only handles standard chess
+  if (!gameVariant({ pgn }).supported) return null; // standard chess AND Chess960 are reviewable; other variants are not
   const date = pgnHeader(pgn, "UTCDate");
   const time = pgnHeader(pgn, "UTCTime");
   const playedAt = /^\d{4}\.\d{2}\.\d{2}$/.test(date)
@@ -218,9 +219,8 @@ export function chessComResult(whiteResult, blackResult) {
 /** One Chess.com API game object → a list entry shaped like the Lichess ones. */
 export function chessComGameToEntry(game) {
   if (!game || !game.pgn) return null;
-  // `rules` is "chess" for standard games; chess960, bughouse, crazyhouse … are not reviewable.
-  if (game.rules && game.rules !== "chess") return null;
-  if (!isStandardVariant(pgnHeader(game.pgn, "Variant"))) return null;
+  // Standard chess AND Chess960 are reviewable (the engine plays both); other variants are not.
+  if (!gameVariant({ pgn: game.pgn, rules: game.rules }).supported) return null;
   const url = game.url || "";
   const op = chessComOpening(game.pgn);
   return {

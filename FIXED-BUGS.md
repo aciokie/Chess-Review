@@ -19,6 +19,41 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 11) — Chess960 reviews enabled (variant.js) + two latent 960-castle bugs
+
+### 23. A 960 castle would have badged, highlighted and forked around the WRONG squares
+- **What was broken (latent, found while porting):** the fork's position records stored the raw
+  move `to` — for a Chess960 castle that is the ROOK's square (chess.js records 960 castles
+  king-takes-rook). Everything downstream that reads `pos.to` therefore pointed at the wrong
+  place: the category badge and last-move highlight landed on the rook's square instead of the
+  king's destination, the Dopamine effect origin followed, and the follow-the-mainline check
+  accepted only ONE of the two shapes a 960 castle can be played in (onto the rook, or onto the
+  king's destination — upstream's `isLegalTarget` documents both) — playing the other shape on
+  the recorded castle would fork a variation instead of following the game.
+- **Fix:** positions (and explore/variation nodes) record `to: mv.kingTo || mv.to` — the king's
+  destination, identical to the raw square for standard moves and standard castles (locked by
+  test) — plus `castleTo` for the raw recorded square, which the follow-check accepts alongside
+  `to`. `renderSelection` marks the king's destination as a legal target too (upstream's rule).
+- **Verification:** `tests/chess960-review.test.mjs` (7: variant resolution, the refusal message,
+  `isChess960Start`, `/variants/` URLs, the castle record for a constructed 960 + standard
+  regression, a full 960 game through `loadGame`/`computeDerived`, the opening-skip detection) +
+  the flipped `chess960-chessjs` gate test + `tmp-ext-test/chess960-browser.mjs` — upstream's own
+  fixture (Shredder rights, ECO header, ends 9. Qxg7#) reviewed end to end on the bundled nnue
+  engine: 18 positions, 17 classified moves, "Opening unknown" (the misleading ECO name dropped),
+  mate badge on the final position, clean console.
+
+### The gate change (recorded so the refusal is not "re-fixed")
+- `buildPositions` now gates through upstream's `assertReviewableVariant` (lib/variant.js,
+  verbatim): standard + Chess960 + from-position load; Crazyhouse/Atomic/etc. are refused by name
+  with the engine-capability message. This REPLACED the old standard-only header check and the
+  interim headerless-960 refusal from the chess.js adoption slice — both were stopgaps from
+  before 960 became reviewable (owner decision, 2026-12-22). The popup recent-games lists were
+  aligned the same way (960 games listed; unplayable variants still dropped). Deferred, by
+  design: the post-game preview card still refuses 960/Set-up games, and content scripts do not
+  match `/variants/` URLs — both are documented follow-ups, not oversights.
+
+---
+
 ## 2026-12-22 (slice 10) — the one-time install tour (learning-announcement) + its inline switch
 
 ### Session record: shipped code clean; the hunt's finds were all in the check harness
