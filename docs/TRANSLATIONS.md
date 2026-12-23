@@ -48,6 +48,37 @@ ported/wired:
   zone — a common word translates everywhere it renders, so verify each candidate's other
   contexts first.
 
+  **Category inventory notes (2026-12-22, Visual + Sound read):**
+  - *Visual* (`visualSettings`, analysis.js ~7882-7998): ~50 safe strings — 11 section titles
+    ("Interface presets", "Tabs", "Theme", "Board / Pieces", "Checkmate marker", "Best-move
+    arrow", "Loading", "Move animation", "Layout", "Move list", "Background"), row labels
+    ("Setup", "Evaluation bar", "Frame", "Coordinates", "On the frame", "Size", "Show arrow",
+    "Show the threat", "Opacity", "Shaft width", "Head size", "Color", "Animation", "Speed",
+    "Eval", "Curve", "Time-per-move chart", "Panels", "Style", "Badges", "Badge size",
+    "Pieces", "Layout file"), their hint/info sentences, option names that are real words
+    ("Flat", "Gradient", "Solid", "Mono", "Accent", the UI_SETUPS labels, board-theme names
+    "Meadow"…"Terracotta" as chip titles, CHECKMATE_BADGES names), and buttons ("Reset to
+    default", "Reorganize panels"/"Done reorganizing", "Reset layout", "Export", "Import",
+    "Reset all visual settings"). SKIP the raw-id segment options ("dots"/"bounce"/"spinner"/
+    "wave", "both"/"bar"/"graph", "area"/"line"/"color"/"minimal", "rows"/"cards"/"compact",
+    "icon"/"dot"/"label") — generic lowercase ids, low value, global-row risk. The board-frame
+    info and threat info contain LITERAL straight quotes (`"Accent"`, `"why was that bad /
+    what am I missing?"`) — byte-match those exactly. The colour-picker POPUP (`.board-cpick`,
+    "Custom accent" title) stays excluded from translation — a documented small gap; the chip
+    TITLES ("Custom colours — click to pick", "Custom accent — click to pick", "Arrow color —
+    click to pick") are `title` attributes inside #settings and DO translate.
+  - *Sound* (`soundSettings` ~7742-7753 + `fxEventControls`): SOUND_EVENTS labels are section
+    titles — "Brilliant move" is allowed (not an exact grade name) but "Move" and "Check" are
+    risky generics: verify every other render context of each word before adding a row ("Move",
+    "Check" may render elsewhere on the page). "Capture"/"Castle" moderate. Plus "General",
+    "Sound effects", "Master volume", the two hint sentences, the per-event volume/pitch/speed
+    labels, and "Reset all sound settings". The "Lichess"/"Off" dropdown options and the
+    FX_SOUNDS candidate names need the same context check.
+  - *Engine* (`motorSettings` ~8197+) and *Developer* (`developerSettings` ~7756+): not yet
+    inventoried — do the read pass first. Developer already shows "Keyboard shortcuts",
+    "Launch analysis" + info, and the shortcut input's title ("Press a key combo to set, or
+    Esc to cancel").
+
 Wired 2026-12-22: the settings catalogs (`lib/i18n/messages/<id>.js`, upstream's verbatim —
 the placeholders are gone), the **engine-explanation phrasebooks** (`lib/i18n/explanations/<id>.js`
 + `shared.js`, upstream's verbatim; `explainMove` receives the loaded phrasebook and stays
