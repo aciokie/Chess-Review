@@ -328,6 +328,25 @@ handleShareFragment();
 // chess.com is an SPA; check again shortly after in case of a late hash update.
 setTimeout(handleShareFragment, 1200);
 
+// ---- Shared player profile: #p=<compressed profile>. Decoded LOCALLY by the background (never
+// fetched), then shown read-only on the board. The fragment is only cleared once the background
+// confirms, so a failed decode can be retried by reloading.
+const profileInFlight = new Set();
+async function handleProfileFragment() {
+  const m = location.hash.match(/[#&]p=([^&]+)/);
+  if (!m || profileInFlight.has(m[1])) return;
+  const fragment = location.hash;
+  profileInFlight.add(m[1]);
+  try {
+    const result = await browserAPI.runtime.sendMessage({ type: "openProfile", encoded: m[1] });
+    if (result?.ok && location.hash === fragment) history.replaceState(history.state, "", location.pathname + location.search);
+  } catch (e) {
+    console.warn("[Chess Analyzer] profile link retained; retry by reloading the page", e);
+  } finally { profileInFlight.delete(m[1]); }
+}
+handleProfileFragment();
+window.addEventListener("hashchange", handleProfileFragment);
+
 // ---- Inject "Analyze with Chess Review" buttons ----
 // Two spots on chess.com use the same button: (1) the game-over modal, and (2) the play-page
 // sidebar, each right beneath chess.com's "Game Review" CTA. They share an extension-owned builder;

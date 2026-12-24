@@ -9761,13 +9761,13 @@ function applySectionVisibility(section) {
   UI.playstyle.hidden = showReview || section === "profile";
   if (section === "playstyle") renderPlaystyle();
 }
-function selectSection(section) {
-  if (section === currentSection()) { sectionRail?.acknowledge(section); return; }
+function selectSection(section, { shared = null } = {}) {
+  if (section === currentSection() && !shared) { sectionRail?.acknowledge(section); return; }
   // "profile" is a view, not a persisted section: S.section keeps whatever was underneath so
   // closing the profile lands back on it.
   if (section !== "profile") S.section = section;
   applySectionVisibility(section);
-  if (section === "profile") void openProfile();
+  if (section === "profile") void openProfile({ shared });
   syncSectionRail();
 }
 
@@ -10742,8 +10742,10 @@ async function resetLegacyZoom() {
     // The identity resolver below may stamp the payload, so it is reassignable.
     let payload = loadedPayload;
     // No job → the blank workspace (the review archive's home); the game-specific identity work
-    // below is skipped for it.
-    S.blank = payload.source === "blank";
+    // below is skipped for it. A shared player profile (#p=…) opens the same blank workspace and
+    // then the profile workspace over it, read-only.
+    const sharedProfile = payload.source === "profile" && payload.profile && typeof payload.profile === "object" ? payload.profile : null;
+    S.blank = !!sharedProfile || payload.source === "blank";
     // English unless the person chose another language (the popup's picker or the top-bar
     // flag). The browser's language is never used to guess one.
     const savedLanguage = isSupportedLanguage(store[LANGUAGE_STORAGE_KEY]) ? store[LANGUAGE_STORAGE_KEY] : null;
@@ -10867,6 +10869,8 @@ async function resetLegacyZoom() {
     if (jobId && jobId !== "explore" && rememberReviewJob()) {
       await browserAPI.storage.local.remove(`job:${jobId}`);
     }
+    // A shared profile link: the blank workspace is only the carrier — open the profile over it.
+    if (sharedProfile) selectSection("profile", { shared: sharedProfile });
     // Fit the desktop composition or custom canvas; narrow windows retain the responsive grid.
     initTabZoom();
     requestAnimationFrame(alignPlayers); // measure the board after the first layout

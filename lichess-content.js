@@ -215,6 +215,24 @@ handleShareFragment();
 // Lichess is an SPA; check again shortly after in case of a late hash update.
 setTimeout(handleShareFragment, 1200);
 
+// ---- Shared player profile: #p=<compressed profile>. Same scheme as content.js: decoded locally
+// by the background, shown read-only, fragment cleared only after the background confirms.
+const profileInFlight = new Set();
+async function handleProfileFragment() {
+  const m = location.hash.match(/[#&]p=([^&]+)/);
+  if (!m || profileInFlight.has(m[1])) return;
+  const fragment = location.hash;
+  profileInFlight.add(m[1]);
+  try {
+    const result = await browserAPI.runtime.sendMessage({ type: "openProfile", encoded: m[1] });
+    if (result?.ok && location.hash === fragment) history.replaceState(history.state, "", location.pathname + location.search);
+  } catch (e) {
+    console.warn("[Chess Analyzer] profile link retained; retry by reloading the page", e);
+  } finally { profileInFlight.delete(m[1]); }
+}
+handleProfileFragment();
+window.addEventListener("hashchange", handleProfileFragment);
+
 // ---- Post-game controls: inject "Analyze with Chess Review" button ---------
 // When a game ends, Lichess shows .rcontrols .follow-up with Rematch / New opponent / Analysis
 // board (all class "fbt", stacked). We add a matching fbt button just beneath "Analysis board"

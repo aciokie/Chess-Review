@@ -15,6 +15,7 @@ import { rememberAccount, siteForUrl } from "./lib/identity.js";
 import { createProfileEngineHost } from "./lib/profile/engine-sample.js";
 import { createProfileStore } from "./lib/profile/store.js";
 import { loadProfilePgn } from "./lib/profile/pgn-source.js";
+import { decodeProfile } from "./lib/profile/share.js";
 import { INTRO_NEW_INSTALL } from "./lib/learning-announcement.js";
 import { LANGUAGE_STORAGE_KEY } from "./lib/i18n/languages.js";
 import { workspaceMessages } from "./lib/i18n/workspace-messages.js";
@@ -215,6 +216,15 @@ browserAPI.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     delete payload.meta.perspective;
     delete payload.meta.identitySource;
     openAnalysisTab(payload);
+  }
+  // A shared player profile link (#p=…): decoded here, never fetched, then shown read-only on the
+  // board. The recipient resolves their own identity — the payload carries no viewing perspective.
+  if (msg?.type === "openProfile" && typeof msg.encoded === "string") {
+    decodeProfile(msg.encoded)
+      .then((profile) => openAnalysisTab({ source: "profile", profile }))
+      .then(() => { try { sendResponse({ ok: true }); } catch { /* the tab is gone */ } },
+        (error) => { stashError(error); try { sendResponse({ ok: false, error: error?.message || "profile" }); } catch { /* gone */ } });
+    return true;
   }
   if (msg && msg.type === "freeGameReview") {
     // The review supersedes the preview (and a hidden estimate must never outlive it).
