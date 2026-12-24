@@ -46,8 +46,25 @@ ported/wired:
   German → all 11 Visual sections + labels + reset buttons German, grade names still English,
   the Dopamine segment still takes its setting, clearing restores English.
 
-  **Remaining row batches (same playbook):** the Engine / Sound / Developer categories'
-  own strings (the picker, Review & Coach and Visual are done; their contents are not), the badge-symbol emblem names and
+  **The Engine category is translated too (2026-12-24, slice 14):** a third `# Fork settings
+  slice: Engine category` adds 23 rows × 15 languages — the section titles (Search / Move
+  classification / Accuracy points), the generic labels (Analysis lines / Workers / Panel lines /
+  Build / Compare builds / Rating estimate / Strength (Skill) / Hash (MB)), the rating + scoring
+  options, the hint sentences and the reset button. "Depth" already had a row and fires for free
+  (de "Tiefe", zh "搜索深度"). Deliberately NOT rows: the classification slider labels ("Good
+  above" / "Inaccuracy above" / "Blunder above" / "Clear advantage" / "Mistake min. loss" /
+  "Miss tolerance" and the six Accuracy-points labels "Excellent" / "Good" / … — they reference
+  the fixed English grade vocabulary, kept consistent with the badges), the engine build names
+  (proper nouns), and the complex `ENGINE_INFO` tooltips + `scoringNote()` strings (a documented
+  follow-up — embedded grade/engine names and 7 dynamic variants). The builder now REFUSES an
+  English function word leaked into a non-English cell (the Visual batch's failure mode).
+  Browser-proven: boot German → Engine sections/labels/buttons German, classification labels
+  still English. The "Scoring" row + its two buttons + the "Reviews then run…" hint are
+  conditional on an SF19 build (not rendered for the default Stockfish 18 NNUE) — verified by
+  the 345-lookup parse check and firing whenever an SF19 build is selected.
+
+  **Remaining row batches (same playbook):** the Sound / Developer categories'
+  own strings (the picker, Review & Coach, Visual and Engine are done; their contents are not), the Engine `ENGINE_INFO` tooltips + `scoringNote()`, the badge-symbol emblem names and
   font style words (picker-internal; global-row polysemy risk — check each word's other render
   contexts first; font NAMES are proper nouns, never rows), the dynamic aria-label composites
   ("Brilliant badge: …" — would need template machinery), the archive/blank-workspace strings,
@@ -55,8 +72,10 @@ ported/wired:
   language yet). Reusable pipeline: `tmp-ext-test/extract-settings-strings.mjs` (byte-exact
   source verification) → `build-settings-rows.mjs` (validated 16-column row build; fr/it/tr get
   the typographic apostrophe) → `check-new-rows.mjs` (600-lookup parse check). The Visual batch
-  adds `extract-visual-strings.mjs` / `build-visual-rows.mjs` / `check-visual-rows.mjs` (same
-  shape). Traps that still apply: move-grade names must
+  adds `extract-visual-strings.mjs` / `build-visual-rows.mjs` / `check-visual-rows.mjs` and the
+  Engine batch `extract-engine-strings.mjs` / `build-engine-rows.mjs` / `check-engine-rows.mjs`
+  (same shape; the Engine builder also carries the English-leak refusal + a `\u`-escape-tolerant
+  byte check). Traps that still apply: move-grade names must
   NEVER become rows (test-locked); sources must byte-match the rendered text (em dash vs hyphen,
   `…` vs `...`, `’` vs `'`); rows are GLOBAL to the translated zone — a common word translates
   everywhere it renders, so verify each candidate's other contexts first.
