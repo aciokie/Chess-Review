@@ -76,8 +76,16 @@ ported/wired:
   Browser-proven: boot German → Sound sections German (incl. "Brilliant-Zug"), labels + reset
   German, the "Move sound" aria-label translated.
 
-  **Remaining row batches (same playbook):** the Developer category's
-  own strings (the picker, Review & Coach, Visual, Engine and Sound are done; Developer is not), the Engine `ENGINE_INFO` tooltips + `scoringNote()`, the badge-symbol emblem names and
+  **The Developer tools category is translated too (2026-12-24, slice 14):** a fifth `# Fork
+  settings slice: Developer tools category` adds 10 rows × 15 languages — the two sections
+  (Keyboard shortcuts / Screen-size preview), the two shortcut labels (Launch analysis / Undo
+  last move — "Undo last move" also labels the undo button's aria-label), their info tooltips,
+  the shortcut input's title attribute ("Press a key combo to set, or Esc to cancel"), the
+  launch-shortcut hint (chrome.commands is a technical token kept as-is), the preview button
+  ("Open screen-size preview") and its hint. `chrome.commands`, `Esc`, `Chrome` stay as-is and
+  are RTL-isolated in Arabic. **Every settings category + the category picker is now covered.**
+
+  **Remaining row batches (same playbook):** the Engine `ENGINE_INFO` tooltips + `scoringNote()`, the badge-symbol emblem names and
   font style words (picker-internal; global-row polysemy risk — check each word's other render
   contexts first; font NAMES are proper nouns, never rows), the dynamic aria-label composites
   ("Brilliant badge: …" — would need template machinery), the archive/blank-workspace strings,
@@ -87,10 +95,11 @@ ported/wired:
   the typographic apostrophe) → `check-new-rows.mjs` (600-lookup parse check). The Visual batch
   adds `extract-visual-strings.mjs` / `build-visual-rows.mjs` / `check-visual-rows.mjs`, the
   Engine batch `extract-engine-strings.mjs` / `build-engine-rows.mjs` / `check-engine-rows.mjs`
-  and the Sound batch `extract-sound-strings.mjs` / `build-sound-rows.mjs` / `check-sound-rows.mjs`
-  (same shape; the Engine + Sound builders carry the English-leak refusal, and the Sound
-  extractor special-cases the `label + " sound"` concatenations like the Visual CONCAT_ARIA).
-  Traps that still apply: move-grade names must
+  the Sound batch `extract-sound-strings.mjs` / `build-sound-rows.mjs` / `check-sound-rows.mjs`
+  and the Developer batch `extract-developer-strings.mjs` / `build-developer-rows.mjs` /
+  `check-developer-rows.mjs` (same shape; the Engine + Sound + Developer builders carry the
+  English-leak refusal, and the Sound extractor special-cases the `label + " sound"`
+  concatenations like the Visual CONCAT_ARIA). Traps that still apply: move-grade names must
   NEVER become rows (test-locked); sources must byte-match the rendered text (em dash vs hyphen,
   `…` vs `...`, `’` vs `'`); rows are GLOBAL to the translated zone — a common word translates
   everywhere it renders, so verify each candidate's other contexts first.
