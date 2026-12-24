@@ -19,6 +19,56 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 15) — the Progress page translates; the render-diff caught what the row lists missed
+
+### 28. The daily tracker's day cells announced "1 games" to screen readers
+- **What was broken:** `dailyPanel` built each cell's `aria-label` as
+  `` `${dayLabel(cell.key)}: ${cell.games} games` `` — a hardcoded plural. Every other count on
+  the page already switched on `=== 1` ("1 game" / "N games"), so a day with a single saved game
+  was announced as "Sat, Dec 12: 1 games" while the same cell's tooltip said "1 game".
+- **How it hid:** it is a screen-reader-only string (never painted), and the seeded fixtures all
+  had ≥ 2 games per day, so no visual check could ever show it. It surfaced only because the
+  Progress-page i18n pass dumped **every rendered string, attributes included**, from a real
+  browser run — the dump listed `@aria-label: Sat, Dec 12: 1 games` next to the correct tooltip.
+- **Fix:** `progress.js` now builds the label with the same ternary the tooltips use
+  (`${cell.games} ${cell.games === 1 ? "game" : "games"}`), and the two catalogue rows that
+  translate it are the `{0}: {1} game` / `{0}: {1} games` templates.
+- **Verified:** `tmp-ext-test/progress-dump.mjs` (real browser, seeded library) re-run after the
+  fix shows `@aria-label: …: 1 game` for single-game days; the German browser check
+  (`tmp-ext-test/progress-language-browser.mjs`) and the en/de render-diff
+  (`tmp-ext-test/progress-de-leftovers.mjs`) are both clean.
+
+### 29. Two Progress-page strings could never translate: a trailing-space text node and a missing row
+- **What was broken:** (1) the tracking strip rendered `` `Tracking ` `` as one text node with a
+  **trailing space** before the bold handle. The DOM translator trims surrounding whitespace
+  before matching a row (`lib/i18n/workspace.js` → `translator.workspace`), so the row source
+  would have to be `"Tracking "` *with* the space — a catalogue cell that no validator would
+  accept and that a future edit would silently "fix" away. (2) The decision panel's
+  "left bar = you, right = opponent." key and the "Tracking" label had **no rows at all** — they
+  were in the planned list but never made it into a batch script.
+- **How it hid:** both are invisible unless you compare the two languages. The English page looks
+  perfectly correct; the German page simply kept those two fragments in English. Row-list
+  authoring from source reading is not enough — conditional and rarely-rendered strings need a
+  rendered comparison.
+- **Fix:** the label is now its own text node (`el("span", {}, "Tracking", " ", el("b", …))`) so
+  the trimmed source matches the `Tracking` row, and both fragments got rows
+  (`build-progress-p3d.mjs`).
+- **Verified:** the en/de render-diff — dump the page with `PROG_LANG=en` and `PROG_LANG=de`,
+  report every string that renders **identically** in both — went from 5 hits to 3, and the 3
+  remaining are all legitimate: "Format" and "Trends" are the same word in German, and the
+  KPI date range comes from `toLocaleDateString(undefined, …)` (the browser's locale, exactly
+  as before this slice). `tmp-ext-test/progress-de-leftovers.mjs` is the durable checker.
+
+### Method note (why this slice found two bugs the row lists did not)
+The Progress page has ~300 UI strings, many built from conditionals that a seeded library does
+not always render. Reading the source and writing rows from that reading left gaps; dumping
+**every rendered text node and labelling attribute** from a real browser (English *and* German)
+and diffing the two dumps found both defects above in one pass. That diff is now the standard
+check for any page-wide localization slice: `tmp-ext-test/progress-dump.mjs` +
+`tmp-ext-test/progress-de-leftovers.mjs`.
+
+---
+
 ## 2026-12-22 (slice 14) — the settings panel translates; the dead settings catalog; the /variants/ closure
 
 ### 27. The ported settings catalogs were dead weight — the whole settings panel stayed English in all 15 languages

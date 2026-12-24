@@ -6,6 +6,8 @@ import { browserAPI } from "./browser-compat.js";
 import { createLibraryStore, LIBRARY_REVISION_KEY } from "./lib/library-store.js";
 import { LIBRARY_LIMIT } from "./lib/library-capacity.js";
 import { openAnalysisTab } from "./analyze-flow.js";
+import { createTranslator, loadLanguage, fillPlaceholders, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, isSupportedLanguage } from "./lib/i18n/index.js";
+import { createWorkspaceLocalization } from "./lib/i18n/workspace.js";
 import {
   progressPoints, summarizeProgress, openingReport, underperformingOpenings,
   movingAverage, linePath, phaseReport, personalBests, ownGames, libraryFlip,
@@ -21,6 +23,40 @@ import {
 import { computePlaystyleStats, computeBlunderProfile, playstylePercent, playstyleAcc, playstyleElo, topCountLabel } from "./lib/playstyle.js";
 
 const libraryStore = createLibraryStore({storage: browserAPI.storage.local});
+
+/* ---------------- interface language (same engine/catalog as the analysis page) ----------------
+   The popup's picker and the analysis page's flag write the shared `language` key; this page
+   loads that language's workspace catalog on startup and follows changes via storage.onChanged
+   (English is built in and never loads a catalog). Text is translated live by the same DOM
+   walker the analysis page uses: every rendered text node + labelling attribute is matched
+   against lib/i18n/workspace-messages.js, and the English source is kept for language switches. */
+let i18n = createTranslator(DEFAULT_LANGUAGE);
+let workspaceLocalization = null;
+function applyUiLanguage(id) {
+  const next = isSupportedLanguage(id) ? createTranslator(id).language : DEFAULT_LANGUAGE;
+  if (next === i18n.language) return false;
+  i18n = createTranslator(next);
+  if (i18n.hasWorkspace) workspaceLocalization ||= createWorkspaceLocalization(document.body);
+  if (workspaceLocalization) workspaceLocalization.setLanguage(i18n);
+  return true;
+}
+// Only the latest request applies when choices arrive faster than catalogs load.
+let uiLanguageRequest = 0;
+async function loadUiLanguage(id) {
+  const request = ++uiLanguageRequest;
+  const loaded = isSupportedLanguage(id) && await loadLanguage(id);
+  if (request !== uiLanguageRequest) return false;
+  return applyUiLanguage(loaded ? id : DEFAULT_LANGUAGE);
+}
+// Imperative translation for strings that never reach the DOM (window.confirm): the rendered
+// English sentence is matched against the workspace catalog (rows and {0} templates) and the
+// translated sentence comes back with the arguments plugged in.
+function tr(source, ...args) {
+  if (!args.length) return i18n.workspace(source);
+  const marks = args.map((_, i) => `\u0001${i}\u0001`);
+  return i18n.workspace(fillPlaceholders(source, marks))
+    .replace(/\u0001(\d+)\u0001/g, (match, n) => (n < args.length ? String(args[Number(n)]) : match));
+}
 
 /* ---------------- tiny DOM helpers ---------------- */
 function el(tag, attrs = {}, ...kids) {
@@ -55,6 +91,17 @@ function svg(tag, attrs = {}, ...kids) {
   }
   for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid);
   return n;
+}
+// A `.sub` paragraph built from separately translatable pieces: each part becomes its own text
+// node (joined by the middle-dot separator) so the catalog can translate them independently.
+function subline(...parts) {
+  const out = [];
+  for (const part of parts.flat()) {
+    if (part == null || part === "" || part === false) continue;
+    if (out.length) out.push(" · ");
+    out.push(part);
+  }
+  return el("p", { class: "sub" }, ...out);
 }
 
 /* ---------------- formatting ---------------- */
@@ -350,7 +397,8 @@ function splitPanel(title, sub, rows, { onclick = null } = {}) {
     }, el("i", { style: { width: `${row.score == null ? 0 : Math.max(0, Math.min(100, row.score))}%` } })),
     el("div", { class: "split-foot" },
       el("span", {}, fmtPct(row.score)), el("span", {}, `${fmtAcc(row.accuracy)} acc`))));
-  return el("div", { class: "panel" }, el("h3", {}, title), el("p", { class: "sub" }, sub), ...body);
+  return el("div", { class: "panel" }, el("h3", {}, title),
+    el("p", { class: "sub" }, ...(Array.isArray(sub) ? sub : [sub])), ...body);
 }
 
 // Recent form against the stretch before it - the honest answer to "am I improving?".
@@ -536,7 +584,9 @@ function decisionPanel(records) {
     el("span", { class: "dec-n opp" }, String(r.them))));
   return el("div", { class: "panel" },
     el("h3", {}, "Decision quality"),
-    el("p", { class: "sub" }, `${profile.errorRate == null ? "—" : `${profile.errorRate}% of your moves were an inaccuracy or worse`} · ${profile.moves} classified moves across ${profile.games} ${profile.games === 1 ? "game" : "games"} · left bar = you, right = opponent.`),
+    subline(profile.errorRate == null ? "—" : `${profile.errorRate}% of your moves were an inaccuracy or worse`,
+      `${profile.moves} classified moves across ${profile.games} ${profile.games === 1 ? "game" : "games"}`,
+      "left bar = you, right = opponent."),
     el("div", { class: "dec-head" }, el("span", {}, "Move"), el("span", { class: "dec-n" }, "You"), el("span", { class: "dec-n opp" }, "Opp")),
     ...rows);
 }
@@ -566,9 +616,7 @@ function inspectorPanel(records) {
   if (ev.min != null && ev.order !== "none" && ev.max !== ev.min) stats.push(chipText(`range ${ev.minText}–${ev.maxText}`));
   stats.push(chipText(`${ev.games} ${ev.games === 1 ? "game" : "games"}`));
   const order = ev.order === "asc" ? " (worst first)" : ev.order === "desc" ? " (highest first)" : " (newest first)";
-  const sub = ev.games > ev.shown
-    ? `${ev.rule} Showing the ${ev.shown} most relevant of ${ev.games}${order}.`
-    : ev.rule;
+  const shownNote = ev.games > ev.shown ? `Showing the ${ev.shown} most relevant of ${ev.games}${order}.` : "";
   // For score / win rate / games the value column IS the result, so a Result column would duplicate it.
   const showResult = ev.order !== "none";
   const rows = ev.rows.map((row) => el("tr",
@@ -583,9 +631,10 @@ function inspectorPanel(records) {
     }, row.ply ? `move ${Math.ceil(row.ply / 2)}` : "open") : null)));
   return el("div", { class: "panel inspect" },
     el("div", { class: "inspect-head" },
-      el("h3", {}, `${ev.label} — how this was counted`),
+      el("h3", {}, ev.label, " — how this was counted"),
       el("button", { class: "btn ghost sm", type: "button", onclick: () => { inspectKey = ""; render(); } }, "Close")),
-    el("p", { class: "sub" }, sub),
+    // The rule and the "showing …" note are separate text nodes so each translates on its own.
+    el("p", { class: "sub" }, ev.rule, ...(shownNote ? [" ", shownNote] : [])),
     el("div", { class: "inspect-stats" }, ...stats),
     ev.rows.length
       ? el("table", { class: "contrib" },
@@ -621,7 +670,7 @@ function dailyPanel(records) {
     class: `day${cell.key === daySel ? " on" : ""}`,
     type: "button",
     "data-level": String(level(cell.games)),
-    "aria-label": `${dayLabel(cell.key)}: ${cell.games} games`,
+    "aria-label": `${dayLabel(cell.key)}: ${cell.games} ${cell.games === 1 ? "game" : "games"}`,
     // A day with no games has nothing to scope to, so it is not a control: no click handler (clicking
     // it used to filter every report down to an empty day), no pressed state to announce, and out of
     // the tab order so the keyboard does not land on it. It stays a real element (not `disabled`) so
@@ -644,12 +693,12 @@ function dailyPanel(records) {
   }));
   return el("div", { class: "panel" },
     el("h3", {}, "Daily tracker"),
-    el("p", { class: "sub" },
-      `${daily.games} ${daily.games === 1 ? "game" : "games"} on ${daily.activeDays} ${daily.activeDays === 1 ? "day" : "days"} in the last ${daily.days}`
-      + ` · current streak ${daily.streak} ${daily.streak === 1 ? "day" : "days"}`
-      + ` · best run ${daily.best} ${daily.best === 1 ? "day" : "days"}`
-      + (daily.undated ? ` · ${daily.undated} without a usable date` : "")
-      + (daily.later ? ` · ${daily.later} dated after this window` : "")),
+    subline(
+      `${daily.games} ${daily.games === 1 ? "game" : "games"} on ${daily.activeDays} ${daily.activeDays === 1 ? "day" : "days"} in the last ${daily.days}`,
+      `current streak ${daily.streak} ${daily.streak === 1 ? "day" : "days"}`,
+      `best run ${daily.best} ${daily.best === 1 ? "day" : "days"}`,
+      daily.undated ? `${daily.undated} without a usable date` : null,
+      daily.later ? `${daily.later} dated after this window` : null),
     el("div", { class: "days" },
       ...Array.from({ length: lead }, () => el("span", { class: "day empty", "aria-hidden": "true" })),
       ...cells),
@@ -851,12 +900,12 @@ function phasePanel(records) {
     el("div", { class: "bar" }, el("i", { style: { width: `${p.accuracy == null ? 0 : Math.round(p.accuracy)}%` } })),
     el("div", { class: "val" }, fmtAcc(p.accuracy)),
   ));
-  const sub = covered
-    ? `${covered} ${covered === 1 ? "game" : "games"} carried phase data${worst ? ` · weakest: ${PHASE_LABELS[worst] || worst}` : ""}`
-    : "New games record this automatically; older saved games are skipped.";
   return el("div", { class: "panel" },
     el("h3", {}, "Accuracy by phase"),
-    el("p", { class: "sub" }, sub),
+    covered
+      ? subline(`${covered} ${covered === 1 ? "game" : "games"} carried phase data`,
+          worst ? `weakest: ${PHASE_LABELS[worst] || worst}` : null)
+      : el("p", { class: "sub" }, "New games record this automatically; older saved games are skipped."),
     ...rows);
 }
 
@@ -934,9 +983,11 @@ function rivalsPanel(records) {
   }
   const nemesis = rows.filter((r) => r.games >= 3 && r.score != null)
     .reduce((worst, row) => (!worst || row.score < worst.score ? row : worst), null);
-  const panel = splitPanel("Head to head",
-    "Most played first. Click a row to scope every report to that opponent."
-    + (unnamed ? ` ${unnamed} ${unnamed === 1 ? "game has" : "games have"} no opponent name and ${unnamed === 1 ? "is" : "are"} left out.` : ""),
+  const sub = ["Most played first. Click a row to scope every report to that opponent."];
+  if (unnamed) {
+    sub.push(" ", `${unnamed} ${unnamed === 1 ? "game has" : "games have"} no opponent name and ${unnamed === 1 ? "is" : "are"} left out.`);
+  }
+  const panel = splitPanel("Head to head", sub,
     rows.slice(0, 8), { onclick: (row) => scopeTo({ opponent: row.key }) });
   if (nemesis) {
     panel.append(el("p", { class: "note" },
@@ -989,8 +1040,11 @@ function gamesPanel(records) {
     }, row.ply ? `move ${Math.ceil(row.ply / 2)}` : "open"))));
   return el("div", { class: "panel" },
     el("h3", {}, "Every game"),
-    el("p", { class: "sub" }, `All ${all.length} ${all.length === 1 ? "game" : "games"} in this window, one row each. `
-      + "Click a row to reopen the review, or the button to land on that game's costliest move."),
+    // Two text nodes: the counting sentence (a template) and the how-to sentence (a row).
+    el("p", { class: "sub" },
+      `All ${all.length} ${all.length === 1 ? "game" : "games"} in this window, one row each.`,
+      " ",
+      "Click a row to reopen the review, or the button to land on that game's costliest move."),
     el("table", { class: "games" },
       el("thead", {}, el("tr", {}, ...GAME_COLS.map(([label, key]) => th(label, key)), el("th", {}, ""))),
       el("tbody", {}, ...body)),
@@ -1161,7 +1215,7 @@ function trackingStrip(showing, total) {
   }
   const skipped = total - showing;
   return el("p", { class: "tracking" },
-    el("span", {}, `Tracking `, el("b", {}, username)),
+    el("span", {}, "Tracking", " ", el("b", {}, username)),
     // "left out" rather than "from other players": a game saved without player names (the Live board)
     // cannot be proven to be someone else's, it just does not match the handle.
     el("span", {}, `${showing} of ${total} games${skipped > 0 ? ` · ${skipped} not matched to this handle` : ""}`));
@@ -1239,7 +1293,13 @@ function download(name, text) {
 function renderData() {
   const withPhases = library.filter((r) => r.myPhases).length;
   const status = el("div", { class: `status ${noticeBad ? "bad" : ""}` }, notice);
-  const say = (msg, bad = false) => { status.textContent = msg || ""; status.classList.toggle("bad", !!bad); };
+  // A message may be a plain string or an array of strings / elements (so a composed status can be
+  // several independently translatable text nodes instead of one baked-together sentence).
+  const say = (msg, bad = false) => {
+    const parts = (Array.isArray(msg) ? msg : [msg ?? ""]).flat().filter((part) => part != null && part !== false);
+    status.replaceChildren(...parts.map((part) => (part.nodeType ? part : document.createTextNode(String(part)))));
+    status.classList.toggle("bad", !!bad);
+  };
   notice = ""; noticeBad = false;   // consumed once
 
   const includeSettings = el("input", { type: "checkbox", checked: true });
@@ -1259,8 +1319,17 @@ function renderData() {
     pending = parsed.backup;
     const s = backupSummary(pending);
     mergeBtn.disabled = replaceBtn.disabled = false;
-    say(`Read a backup from ${s.exportedAt ? fmtDateTime(s.exportedAt) : "an unknown date"}: ${s.games} games`
-      + `${s.hasSettings ? ", settings" : ""}${s.hasPlayerHistory ? ", account history" : ""}. Choose how to apply it.`);
+    say([
+      el("span", {}, s.exportedAt
+        ? `Read a backup from ${fmtDateTime(s.exportedAt)}: ${s.games} games.`
+        : `Read a backup with an unknown date: ${s.games} games.`),
+      s.hasSettings || s.hasPlayerHistory ? " " : null,
+      s.hasSettings && s.hasPlayerHistory ? el("span", {}, "It also carries settings and account history.")
+        : s.hasSettings ? el("span", {}, "It also carries settings.")
+          : s.hasPlayerHistory ? el("span", {}, "It also carries account history.") : null,
+      " ",
+      el("span", {}, "Choose how to apply it."),
+    ]);
   });
 
   const exportBtn = el("button", { class: "btn", onclick: async () => {
@@ -1278,7 +1347,9 @@ function renderData() {
   async function apply(replace) {
     if (!pending) return;
     const s = backupSummary(pending);
-    if (replace && !window.confirm(`Replace your library with the ${s.games} games from this backup? This cannot be undone.`)) return;
+    // window.confirm is native UI (never a DOM node, so the DOM translator cannot see it): the
+    // sentence goes through tr() first.
+    if (replace && !window.confirm(tr("Replace your library with the {0} games from this backup? This cannot be undone.", s.games))) return;
     say("Restoring ...");
     try {
       const keys = includeSettings.checked ? restorableSettingsKeys(pending) : [];
@@ -1330,10 +1401,13 @@ function renderData() {
 view.replaceChildren(skeleton());          // the read below is fast, but never show an empty page
 try {
   const [stored, records] = await Promise.all([
-    browserAPI.storage.local.get(["username"]), libraryStore.listAll(),
+    browserAPI.storage.local.get(["username", LANGUAGE_STORAGE_KEY]), libraryStore.listAll(),
   ]);
   library = cleanLibrary(records);
   username = typeof stored.username === "string" ? stored.username.trim() : "";
+  // The saved interface language (the popup's picker / the analysis page's flag): a failed
+  // catalog load leaves the page English (loadUiLanguage never throws).
+  if (stored[LANGUAGE_STORAGE_KEY]) await loadUiLanguage(stored[LANGUAGE_STORAGE_KEY]);
 } catch { library = []; username = ""; }
 
 // The handle and the IndexedDB library can change while this page is open. storage.onChanged carries
@@ -1341,6 +1415,8 @@ try {
 try {
   browserAPI.storage.onChanged?.addListener((changes, area) => {
     if (area && area !== "local") return;
+    // The interface language followed live (the popup picker / the analysis page's flag).
+    if (changes?.[LANGUAGE_STORAGE_KEY]) void loadUiLanguage(changes[LANGUAGE_STORAGE_KEY].newValue);
     if (!changes || (!("username" in changes) && !(LIBRARY_REVISION_KEY in changes))) return;
     if (changes.username) username = typeof changes.username.newValue === "string" ? changes.username.newValue.trim() : "";
     if (changes[LIBRARY_REVISION_KEY]) libraryStore.listAll().then(records => { library = cleanLibrary(records); render(); });

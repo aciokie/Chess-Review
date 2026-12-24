@@ -185,6 +185,46 @@ never inside `settings`.
 Strings a catalog does not cover fall back to English — a half-covered page still works;
 it just shows English for the missing rows.
 
+## What is translated today (the Progress page)
+
+`progress.js` is wired with the same engine as the analysis page (slice 15, 2026-12-22): it
+imports `createTranslator`/`loadLanguage`/`createWorkspaceLocalization`, loads the saved
+`language` choice during startup, follows `storage.onChanged`, and translates the rendered DOM
+in place. There is no flag toggle on this page — the popup picker and the analysis page's flag
+are the two controls, and this page follows both.
+
+The rows arrived in six batches (~300 rows, all 15 languages):
+
+| Batch | Rows | Covers |
+| --- | --- | --- |
+| `chrome` (P1) | 58 | nav tabs, footer, filter chips, KPI labels, section titles, trend titles |
+| `report copy A/B/C` (P2a-c) | 134 | card hints + info tooltips, eyebrows, panel copy, table headers, sort tooltips, the evidence rules, "how counted" titles, the lowercase result tokens |
+| `templates A/B/C/D` (P3a-d) | 111 | every `{0}` sentence the page builds: chart readouts, split rows, the inspector, the daily tracker, phase/rivals/games/openings, playstyle, the tracking strip, the Data-tab status lines, the coaching findings |
+
+Rules that came out of this page and apply to any future batch:
+
+- **Rows are matched on trimmed text**, so a text node whose only difference is surrounding
+  whitespace can never match — split the label into its own node instead (FIXED-BUGS #29).
+- **Singular/plural needs its own row pair** (`{0} game` / `{0} games`, `{0} day` /
+  `{0} days`): the placeholder captures the number, never the word after it.
+- **Sentences glued together with `+` are one row**; sentences that are separately meaningful
+  (the rule + the "Showing the … most relevant" note, the daily tracker's five parts) were split
+  into separate text nodes by a small `subline()` helper so each translates on its own.
+- **`window.confirm` never reaches the DOM**, so the Data tab's replace-confirmation goes through
+  a `tr()` helper (translate the template, then plug the arguments back in). Everything else is
+  left as English source in the DOM and translated by the observer — baking a translation into
+  the node would break a later language switch.
+- **Grade names stay English** (Brilliant … Blunder) — the same test-locked rule as everywhere
+  else, including inside the quality/decision lists.
+- **Dates and numbers are not rows**: `toLocaleDateString`/`toLocaleString` follow the browser's
+  locale (the KPI date range stays browser-locale on purpose — see FIXED-BUGS #29).
+
+Verification for this page (all green): `node --test tests/i18n.test.mjs`,
+`tmp-ext-test/check-progress-templates.mjs` (74 real rendered samples resolved through the
+loaded German translator), `tmp-ext-test/progress-language-browser.mjs` (real browser: tabs,
+footer, headings, chips, KPI labels, the daily sub-line, card titles, the Data tab — then back
+to English), and the en/de render-diff (`progress-dump.mjs` + `progress-de-leftovers.mjs`).
+
 ## What is translated today (popup)
 
 Buttons, status lines, hints, placeholders and aria-labels the popup renders, including the
