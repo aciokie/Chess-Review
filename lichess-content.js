@@ -247,6 +247,13 @@ function setReviewLabel(label, source) {
   if (preview?.setLabel) preview.setLabel(label, source);
   else label.textContent = source;
 }
+// The button's failure TITLE follows the interface language too (the source is remembered by the
+// preview controller so a language switch repaints it); without the controller it stays English.
+function setReviewTitle(el, source) {
+  const preview = globalThis.ChessReviewButtonPreview;
+  if (preview?.setTitle) preview.setTitle(el, source);
+  else el.title = source;
+}
 
 // Redundancy: DOM selectors live in LI as ORDERED fallback lists (current markup first → looser
 // fallbacks), so behaviour is unchanged today and a future Lichess class rename has a single place to
@@ -355,8 +362,9 @@ function injectLichessReviewButton(followUp) {
         if (result?.ok) { resetLiReviewButton(btn, label); return; }
         btn.disabled = false;
         setReviewLabel(label, "Couldn't open review — retry");
-        btn.title = result?.error || "The extension didn't confirm opening the review. Reload the page and try again.";
-        console.warn("[Chess Review]", btn.title);
+        const titleSource = result?.error || "The extension didn't confirm opening the review. Reload the page and try again.";
+        setReviewTitle(btn, titleSource);
+        console.warn("[Chess Review]", titleSource);
       }).catch(() => {
         clearTimeout(resetTimer);
         btn.disabled = false;

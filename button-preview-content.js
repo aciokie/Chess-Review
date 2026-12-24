@@ -71,6 +71,19 @@
     labelSources.set(label, source);
     label.textContent = text(source);
   }
+  // The same plumbing for a button's TITLE (the Lichess button's failure reason): the source is
+  // remembered so a language switch repaints it, and an element without a recorded source keeps
+  // whatever its builder wrote. A plain Set, not a WeakMap — the list is only ever a handful of
+  // injected buttons, and it must be iterable to repaint.
+  const titleTracked = new Set();
+  function setTitle(el, source) {
+    let found = false;
+    for (const item of titleTracked) {
+      if (item.el === el) { item.source = source; found = true; break; }
+    }
+    if (!found) titleTracked.add({ el, source });
+    el.title = text(source);
+  }
   async function setLanguage(id) {
     const request = ++languageRequest;
     let next;
@@ -88,6 +101,7 @@
       const source = entry.label ? labelSources.get(entry.label) : null;
       if (source) setLabel(entry.label, source);
     }
+    for (const item of titleTracked) item.el.title = text(item.source);
     renderAll();
   }
 
@@ -417,7 +431,7 @@
     } catch { /* no observer → the page's own scans still call refresh */ }
   }
 
-  globalThis.ChessReviewButtonPreview = { register, refresh, setLabel };
+  globalThis.ChessReviewButtonPreview = { register, refresh, setLabel, setTitle };
 
   addEventListener("pagehide", () => {
     cancelPending();

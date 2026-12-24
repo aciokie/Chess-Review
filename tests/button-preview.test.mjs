@@ -849,3 +849,44 @@ test('the runner exposes idle/ensureDocument and keeps the document open for a p
   assert.equal(closed, 1, 'a profile job holding the document open prevents the close');
   assert.equal(runner.idle(), true);
 });
+
+// The Lichess button's failure TITLE is extension-owned copy too: it rides the same label map, so
+// a language switch repaints it (the source is remembered; an untracked element keeps its text).
+test('a tracked button title follows the interface language, and back', async () => {
+  const { workspaceMessages } = await import('../lib/i18n/workspace-messages.js');
+  const { SITE_LABELS } = await import('../lib/i18n/site-labels.js');
+  const de = workspaceMessages('de');
+  const source = "The extension didn't confirm opening the review. Reload the page and try again.";
+  assert.ok(de[source], 'the failure title has a German row');
+  const german = Object.fromEntries(SITE_LABELS.map((label) => [label, de[label]]).filter(([, value]) => value));
+
+  const dom = new JSDOM('<div class="row"><button id="review">Analyze</button></div>', {
+    url: 'https://lichess.org/AAAAAAAA', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  const w = dom.window;
+  let labels = {};
+  let storedListener = null;
+  w.chrome = {
+    runtime: {
+      getURL: (path) => 'chrome-extension://test/' + path,
+      sendMessage: async (message) => (message.type === 'reviewButtonLanguage' ? labels : { ok: true }),
+    },
+    storage: { onChanged: { addListener: (listener) => { storedListener = listener; } }, local: { get: async () => ({}) } },
+  };
+  w.eval(readFileSync(new URL('../button-preview-content.js', import.meta.url), 'utf8'));
+  const button = w.document.getElementById('review');
+  w.ChessReviewButtonPreview.register(button, { getContext: () => ({ key: 'lichess:AAAAAAAA' }), api: w.chrome });
+  await new Promise((resolve) => w.setTimeout(resolve, 0));
+
+  w.ChessReviewButtonPreview.setTitle(button, source);
+  assert.equal(button.title, source, 'English until a language is loaded');
+  labels = german;
+  storedListener({ language: { newValue: 'de' } }, 'local');
+  await new Promise((resolve) => w.setTimeout(resolve, 20));
+  assert.equal(button.title, de[source], 'the title follows the language');
+  labels = {};
+  storedListener({ language: { newValue: undefined } }, 'local');
+  await new Promise((resolve) => w.setTimeout(resolve, 20));
+  assert.equal(button.title, source, 'and back to the English source');
+  dom.window.close();
+});

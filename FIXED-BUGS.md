@@ -212,7 +212,9 @@ check for any page-wide localization slice: `tmp-ext-test/progress-dump.mjs` +
 - Known small gap (documented, not fixed): the Lichess button's failure **title** tooltip
   (`btn.title`, only on the rare "extension didn't confirm" path) stays English — the fork's
   controller has no title-source tracking (upstream's `setTitle` was not ported; chess.com has no
-  titles at all).
+  titles at all). **CLOSED 2026-12-25 (slice 22):** the preview controller grew `setTitle` (the
+  source is remembered and a language switch repaints it), `lichess-content.js` routes the failure
+  title through it, and `tests/button-preview.test.mjs` locks EN→DE→EN for it.
 
 ---
 
