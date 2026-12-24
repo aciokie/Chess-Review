@@ -85,7 +85,16 @@ ported/wired:
   ("Open screen-size preview") and its hint. `chrome.commands`, `Esc`, `Chrome` stay as-is and
   are RTL-isolated in Arabic. **Every settings category + the category picker is now covered.**
 
-  **Remaining row batches (same playbook):** the Engine `ENGINE_INFO` tooltips + `scoringNote()`, the badge-symbol emblem names and
+  **The Engine scoring notes are translated (2026-12-24, slice 14):** a sixth `# Fork settings
+  slice: Engine scoring notes` adds the 9 `scoringNote()` returns × 15 languages — the status
+  hint shown in the Engine category (which of the 9 appears depends on the selected build and
+  the public-scoring state; the default Stockfish 18 NNUE shows the "public Stockfish 18 NNUE
+  model" note). Technically-worded: Stockfish / Stockfish 18 NNUE / Stockfish 19 / WASM / Hash
+  / `Install Native Engine.bat` / "Reset to default" (the translated button wording) stay
+  consistent with the other rows. Browser-proven: the default Engine category's `.set-note`
+  is the German note.
+
+  **Remaining row batches (same playbook):** the Engine `ENGINE_INFO` tooltips (14), the badge-symbol emblem names and
   font style words (picker-internal; global-row polysemy risk — check each word's other render
   contexts first; font NAMES are proper nouns, never rows), the dynamic aria-label composites
   ("Brilliant badge: …" — would need template machinery), the archive/blank-workspace strings,
@@ -97,9 +106,11 @@ ported/wired:
   Engine batch `extract-engine-strings.mjs` / `build-engine-rows.mjs` / `check-engine-rows.mjs`
   the Sound batch `extract-sound-strings.mjs` / `build-sound-rows.mjs` / `check-sound-rows.mjs`
   and the Developer batch `extract-developer-strings.mjs` / `build-developer-rows.mjs` /
-  `check-developer-rows.mjs` (same shape; the Engine + Sound + Developer builders carry the
-  English-leak refusal, and the Sound extractor special-cases the `label + " sound"`
-  concatenations like the Visual CONCAT_ARIA). Traps that still apply: move-grade names must
+  `check-developer-rows.mjs`, plus `extract-engineinfo-strings.mjs` (a 4-variant byte check for
+  \"-escaped quotes and \\u-escaped dashes) → `build-scoringnote-rows.mjs` / `check-scoringnote-rows.mjs`
+  (the 9 scoring notes; the tooltips split is `tooltips-sources.json`). The Engine + Sound +
+  Developer builders carry the English-leak refusal, and the Sound extractor special-cases the
+  `label + " sound"` concatenations like the Visual CONCAT_ARIA. Traps that still apply: move-grade names must
   NEVER become rows (test-locked); sources must byte-match the rendered text (em dash vs hyphen,
   `…` vs `...`, `’` vs `'`); rows are GLOBAL to the translated zone — a common word translates
   everywhere it renders, so verify each candidate's other contexts first.
