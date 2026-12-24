@@ -12,6 +12,9 @@ import { browserAPI } from "./browser-compat.js";
 import { createButtonPreviewService } from "./lib/button-preview-service.js";
 import { createPreviewRunner } from "./lib/preview-runner.js";
 import { rememberAccount, siteForUrl } from "./lib/identity.js";
+import { createProfileEngineHost } from "./lib/profile/engine-sample.js";
+import { createProfileStore } from "./lib/profile/store.js";
+import { loadProfilePgn } from "./lib/profile/pgn-source.js";
 import { INTRO_NEW_INSTALL } from "./lib/learning-announcement.js";
 import { LANGUAGE_STORAGE_KEY } from "./lib/i18n/languages.js";
 import { workspaceMessages } from "./lib/i18n/workspace-messages.js";
@@ -65,11 +68,64 @@ applyStoredShortcut();
 
 // The post-game preview: a bounded local estimate of a finished game's accuracy and badge tally,
 // shown under the in-page review button. It is never review evidence and never touches saved reviews.
+// `keepOpen` matters for the Player profile engine job below: it shares the offscreen document, so
+// the preview runner must not close it while that job is running.
+let profileBusy = false;
+const previewRunner = createPreviewRunner(browserAPI, undefined, { keepOpen: () => profileBusy });
 const buttonPreviews = createButtonPreviewService({
   api: browserAPI,
   loadGame: loadGameFromTab,
-  runPreview: createPreviewRunner(browserAPI),
+  runPreview: previewRunner,
 });
+
+// ---- Player profile engine host (upstream's, ported 2026-12-22) ------------------------------
+// A profile job is a budgeted depth-8 pass over selected games. Chrome cannot create Workers from
+// a service worker, so the engine runs in the offscreen document (preview.html) — the same document
+// the post-game preview uses. Firefox's module background page CAN host workers, so there the host
+// is created in place and never touches the document. Both paths answer the same three actions
+// (start / cancel / status) so the future profile UI has one message shape to talk to.
+// Created on first use: importing this module must not touch storage.
+let localProfileHost = null;
+function profileHost() {
+  if (localProfileHost === null) {
+    localProfileHost = browserAPI.offscreen?.createDocument
+      ? false
+      : createProfileEngineHost({
+        store: createProfileStore(browserAPI.storage.local),
+        loadPgn: loadProfilePgn,
+        onBusy: (busy) => { profileBusy = busy; },
+      });
+  }
+  return localProfileHost;
+}
+async function profileEngineRequest(msg) {
+  const action = msg.action === "start" || msg.action === "cancel" ? msg.action : "status";
+  const host = profileHost();
+  if (host) return action === "start" ? host.start(msg.job) : action === "cancel" ? host.cancel(msg.id) : host.status();
+  if (action === "status" && !profileBusy) return { active: false };
+  await previewRunner.ensureDocument?.();
+  const send = () => browserAPI.runtime.sendMessage({ target: "profile-engine-host", action, job: msg.job, id: msg.id });
+  try {
+    return await send();
+  } catch (error) {
+    // createDocument() resolves when the document EXISTS, not when its scripts have registered
+    // their listener — a job started in that gap fails with a transport error, not a host answer.
+    // Retry once after a beat, but only for that class: an answer the host actually gave (even an
+    // error) must never be sent twice, and a `start` must never run twice.
+    const message = String(error?.message || error || "");
+    if (!/Receiving end does not exist|message port closed|establish a connection/i.test(message)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return send();
+  }
+}
+// The offscreen document only exposes chrome.runtime, so storage and cached-PGN access stays here
+// (where the normal profile store also supplies its write locks).
+async function profileHostData(msg) {
+  const args = Array.isArray(msg.args) ? msg.args : [];
+  if (msg.action === "loadPgn") return loadProfilePgn(args[0], args[1], undefined, args[2]);
+  if (!["loadEngine", "saveEngine", "saveJob"].includes(msg.action)) throw Error("Unknown profile data request");
+  return createProfileStore(browserAPI.storage.local)[msg.action](...args);
+}
 browserAPI.tabs?.onRemoved?.addListener((tabId) => buttonPreviews.cancel(tabId));
 browserAPI.tabs?.onUpdated?.addListener((tabId, change) => {
   // A chess.com SPA rewrites its own URL (pushState/replaceState) with the same document still on
@@ -100,6 +156,27 @@ browserAPI.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         .map(label => [label, translations[label]]));
     }).then(sendResponse, () => sendResponse({}));
     return true;
+  }
+  if (msg?.type === "profileEngine") {
+    // Extension pages opened in a tab also have sender.tab. Content scripts share our id, so the
+    // page URL is checked before an engine request is accepted.
+    if (sender.id !== browserAPI.runtime.id || sender.url?.split(/[?#]/)[0] !== browserAPI.runtime.getURL("analysis.html")) return;
+    profileEngineRequest(msg).then(sendResponse, (error) => sendResponse({ ok: false, reason: error?.message || "unavailable" }));
+    return true;
+  }
+  if (msg?.type === "profileHostData") {
+    if (sender.id !== browserAPI.runtime.id || sender.tab || sender.url !== browserAPI.runtime.getURL("preview.html")) return;
+    profileHostData(msg).then((value) => sendResponse({ ok: true, value }), (error) => sendResponse({ ok: false, reason: error?.message || "Profile data unavailable" }));
+    return true;
+  }
+  if (msg?.type === "profileEngineBusy") {
+    if (sender.id !== browserAPI.runtime.id || sender.tab) return;
+    profileBusy = !!msg.busy;
+    // Once the profile job is done AND no preview is queued, the shared document can go.
+    if (!profileBusy && previewRunner.idle?.() && browserAPI.offscreen?.closeDocument) {
+      browserAPI.offscreen.closeDocument().catch(() => {});
+    }
+    return;
   }
   if (msg && (msg.type === "buttonPreview" || msg.type === "cancelButtonPreview")) {
     if (sender.frameId !== 0 || !sender.tab) return;

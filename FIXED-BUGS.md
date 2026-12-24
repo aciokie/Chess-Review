@@ -19,6 +19,31 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-22 (slice 17) — the player-profile engine host; a first-job race in the ported wiring
+
+### 30. A profile job started in the gap after the offscreen document opened would have failed
+- **What was broken:** the Player profile engine runs in the offscreen document on Chrome (a service
+  worker cannot create Workers). `offscreen.createDocument()` resolves when the document **exists**,
+  not when its scripts have registered their `runtime.onMessage` listener — so a `start` sent in
+  that gap gets a transport error ("Receiving end does not exist") instead of reaching the host.
+  Upstream's `profileEngineRequest` awaits `ensureDocument()` and sends once, so the first job of a
+  session could fail for no user-visible reason.
+- **How it hid:** nothing in the fork calls the profile host yet (stage 5's UI is what will), so the
+  race was unreachable — and the same shape already works for the post-game preview because that
+  path goes through `preview-runner.js`'s delayed retries (`HOST_DELAYS`), which the profile path
+  did not share.
+- **Fix:** `background.js`'s `profileEngineRequest` now retries **once, 250 ms later, and only for
+  the transport-error class** (`Receiving end does not exist` / `message port closed` / `establish a
+  connection`). An answer the host actually gave — including an error — is never resent, so a
+  `start` can never run twice.
+- **Verified:** `tmp-ext-test/profile-host-browser.mjs` (real browser: analysis.html boots with the
+  new imports, `profileEngine` status answers `{active:false}`, and `profileHostData` serves no data
+  to a non-preview sender) plus `tests/profile-engine.test.mjs` (7, including the ported
+  "Chrome offscreen host … proxies storage and PGN access") and the runner-interface test in
+  `tests/button-preview.test.mjs`.
+
+---
+
 ## 2026-12-22 (slice 15) — the Progress page translates; the render-diff caught what the row lists missed
 
 ### 28. The daily tracker's day cells announced "1 games" to screen readers

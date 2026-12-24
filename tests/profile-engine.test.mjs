@@ -149,3 +149,37 @@ test('host: reuses streamed PGN without another API request and only cancels the
   assert.equal(result.id, 'owned'); assert.equal(result.failed, 0); assert.equal(result.workers, 1);
   assert.equal((await store.loadEngine('lichess', ['1']))['1'].acc, 80);
 });
+
+// The Chrome path hosts the profile engine in the offscreen document, which only exposes
+// chrome.runtime: storage and cached-PGN access have to be proxied back to the background. This
+// runs the real preview.js with its imports stripped, so a broken proxy shape fails here.
+test('Chrome offscreen host initializes with runtime only and proxies storage and PGN access', async () => {
+  const { default: vm } = await import('node:vm');
+  const messages = [];
+  let options;
+  let fail = false;
+  const context = vm.createContext({
+    browserAPI: {
+      runtime: {
+        id: 'review',
+        onMessage: { addListener() {} },
+        async sendMessage(message) {
+          messages.push(message);
+          return fail ? { ok: false, reason: 'Storage unavailable' }
+            : { ok: true, value: message.action === 'loadPgn' ? PGN : { cached: { acc: 90 } } };
+        },
+      },
+    },
+    createProfileEngineHost: (opts) => { options = opts; return {}; },
+  });
+  vm.runInContext(fs.readFileSync(new URL('../preview.js', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, ''), context);
+  const loaded = await options.store.loadEngine('chesscom', ['cached']);
+  assert.equal(loaded.cached.acc, 90);
+  await options.store.saveEngine('chesscom', 'new', { acc: 80 });
+  await options.store.saveJob({ status: 'running' });
+  assert.equal(await options.loadPgn('chesscom', { id: '1' }, null, 'tester'), PGN);
+  assert.deepEqual(messages.map((message) => message.action), ['loadEngine', 'saveEngine', 'saveJob', 'loadPgn']);
+  assert.equal(messages.at(-1).args[2], 'tester');
+  fail = true;
+  await assert.rejects(options.store.loadEngine('chesscom', []), /Storage unavailable/);
+});

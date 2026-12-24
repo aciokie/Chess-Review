@@ -821,3 +821,31 @@ test('the preview card follows the interface language, and back', async () => {
   assert.equal(tag(), 'Estimate');
   dom.window.close();
 });
+
+// The Player profile engine job shares the offscreen document with the post-game preview, so the
+// runner must expose the queue state and be able to hold the document open while that job runs.
+test('the runner exposes idle/ensureDocument and keeps the document open for a profile job', async () => {
+  let closed = 0;
+  const api = {
+    runtime: {
+      getURL: (path) => 'chrome-extension://test/' + path,
+      getContexts: async () => [{ type: 'OFFSCREEN_DOCUMENT' }],
+      sendMessage: async (message) => (message.type === 'analyse' ? { ok: true, summary: { estimated: true } } : undefined),
+    },
+    offscreen: { createDocument: async () => {}, closeDocument: async () => { closed++; } },
+  };
+  const keepOpen = { value: false };
+  const runner = createPreviewRunner(api, async () => { throw Error('unused'); },
+    { delays: [0], keepOpen: () => keepOpen.value });
+  assert.equal(typeof runner.idle, 'function');
+  assert.equal(typeof runner.ensureDocument, 'function');
+  assert.equal(runner.idle(), true, 'nothing queued yet');
+
+  await runner(PGN);
+  assert.equal(closed, 1, 'with no profile job the document is closed after the queue drains');
+
+  keepOpen.value = true;
+  await runner(PGN);
+  assert.equal(closed, 1, 'a profile job holding the document open prevents the close');
+  assert.equal(runner.idle(), true);
+});
