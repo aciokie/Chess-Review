@@ -1,0 +1,602 @@
+/* Player profile Story. */
+@property --pv-hue { syntax: '<number>'; inherits: true; initial-value: 150; }
+
+/* ---------- Charts drawn on the board ---------- */
+.pv-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.profile-board:has(> .pv-dim) { --board-rim: color-mix(in srgb, var(--bg) 72%, var(--line)); }
+.pv-layer.pv-dim::before { content: ""; position: absolute; inset: -1px; z-index: -1; background: color-mix(in srgb, var(--bg) 72%, transparent); animation: pv-fade .45s ease both; }
+.pv-layer > *, .pv-outside > * { position: absolute; box-sizing: border-box; }
+/* The unclipped twin of a chart layer (board-viz.js outside): labels may reach past the board. */
+.pv-outside { position: absolute; z-index: 6; pointer-events: none; }
+.pv-tile { pointer-events: auto; }
+.pv-tile::before { content: ""; position: absolute; left: 9%; right: 9%; bottom: 4%; height: calc(var(--f, 1) * 92%); border-radius: 5px; background: var(--c, var(--accent));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent), 0 0 22px -4px color-mix(in srgb, var(--c, var(--accent)) 55%, transparent);
+  transform-origin: 50% 100%; animation: pv-rise .5s cubic-bezier(.2,.9,.25,1.15) var(--d, 0ms) both; }
+.pv-tile.pv-tile-top::before { border-radius: 16% 16% 5px 5px; }
+.pv-col-value, .pv-col-label { display: grid; justify-items: center; font-variant-numeric: tabular-nums; pointer-events: auto; }
+.pv-col-value { align-items: end; padding-bottom: 8%; font-size: clamp(11px, 1.15vw, calc(17px * var(--pv-s, 1))); font-weight: 800; color: var(--ink); text-shadow: 0 1px 8px var(--bg); animation: pv-fade .4s ease var(--d, 0ms) both; }
+.pv-col-label { align-items: center; font-size: clamp(9px, .95vw, calc(13px * var(--pv-s, 1))); font-weight: 750; letter-spacing: .6px; text-transform: uppercase; color: var(--ink-2); }
+/* Labels under a chart that stands on the board's bottom edge (columns with `floor`). */
+.pv-outside > .pv-col-below { top: calc(100% + 7px); height: auto; line-height: 1.2; white-space: nowrap; animation: pv-fade .4s ease var(--d, 0ms) both; }
+/* A rating range on one line when its column has room, else "1200–" over "1249". */
+.pv-outside > .pv-col-below.pv-col-range { display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; letter-spacing: 0; font-size: clamp(9px, .8vw, calc(12px * var(--pv-s, 1))); }
+/* More than twelve columns on a narrow board: each names only where its range starts; its tooltip still gives the range. */
+.pv-outside.pv-columns-below { container: pv-below / inline-size; }
+@container pv-below (width < 400px) {
+  .pv-columns-crowded > .pv-col-range { font-size: 7.5px; }
+  .pv-columns-crowded > .pv-col-range > .pv-range-to { display: none; }
+}
+.pv-line-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+/* The fill under the line waits until the line has been drawn, so it never gives away where it goes. */
+.pv-line-area { opacity: 0; animation: pv-fade .7s ease 1.55s forwards; }
+.pv-line-path { fill: none; stroke: var(--pv-c, var(--accent)); stroke-width: .7; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: pv-draw 1.5s cubic-bezier(.45,.05,.25,1) .15s forwards; }
+.pv-line-glow { stroke-width: 2.6; opacity: .22; }
+/* A second line on the same axes (the other site's rating, board-viz.js line `extra`): drawn like the first, in its own colour. */
+.pv-line-glow.pv-line-alt { opacity: .18; }
+/* The rating line's axes (board-viz.js line `axes`): faint guides at the values left of the board, dates under it. */
+.pv-layer > .pv-line-grid { left: 0; right: 0; height: 0; border-top: 1px dashed color-mix(in srgb, var(--ink) 16%, transparent); pointer-events: none; animation: pv-fade .5s ease .1s both; }
+.pv-outside > .pv-axis-x { top: calc(100% + 9px); transform: translateX(calc(-1 * var(--pv-axis-anchor, 50%))); font-size: clamp(9.5px, .95vw, calc(13px * var(--pv-s, 1))); font-weight: 700; line-height: 1; white-space: nowrap; color: var(--ink-2); animation: pv-fade .4s ease var(--d, 0ms) both; }
+.pv-outside > .pv-axis-x::before { content: ""; position: absolute; left: var(--pv-axis-anchor, 50%); top: -7px; width: 1px; height: 4px; background: color-mix(in srgb, var(--ink) 35%, transparent); }
+.pv-line-dot.pv-below .pv-line-tag { bottom: auto; top: calc(100% + 8px); }
+.pv-line-raw { stroke-width: .3; opacity: .24; }
+/* Accuracy over time, every game (board-viz.js buildFromGames): a canvas of the games' lines, then the line they merge into, already drawn. */
+.pv-layer > .pv-line-build { inset: 0; width: 100%; height: 100%; color: var(--pv-c, var(--accent)); pointer-events: none; }
+.pv-line-settled .pv-line-path { animation: none; stroke-dashoffset: 0; }
+.pv-line-settled .pv-line-area { animation-delay: 0s; }
+.pv-outside.pv-line-settled .pv-line-dot:not(.pv-inspect) { animation-delay: .05s !important; }
+/* While the accuracy check runs: every checked day as one thin line, redrawn in place as games finish (no draw-in). */
+.pv-line-live .pv-line-path.pv-line-raw { stroke-width: .4; opacity: .8; stroke-dasharray: none; stroke-dashoffset: 0; animation: none; }
+.pv-stop { stop-color: var(--pv-c, var(--accent)); }
+.pv-line-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--pv-c, var(--accent)); box-shadow: 0 0 0 5px color-mix(in srgb, var(--pv-c, var(--accent)) 28%, transparent); animation: pv-pop .4s cubic-bezier(.2,.9,.25,1.3) 1.45s both; }
+/* Every line's peak is green, whatever the line's own colour. */
+.pv-line-dot.pv-peak { background: var(--q-best); box-shadow: 0 0 0 5px color-mix(in srgb, var(--q-best) 30%, transparent), 0 0 24px var(--q-best); }
+.pv-line-dot.pv-start { animation-delay: .2s; width: 10px; height: 10px; margin: -5px 0 0 -5px; }
+.pv-line-tag { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 4px 10px; border-radius: 999px; font-size: clamp(11px, 1vw, calc(14px * var(--pv-s, 1))); font-weight: 800; font-variant-numeric: tabular-nums;
+  color: var(--ink); background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--line); box-shadow: 0 6px 18px color-mix(in srgb, #000 30%, transparent); }
+.pv-line-dot.pv-left .pv-line-tag { left: auto; right: 8px; transform: none; }
+.pv-line-dot.pv-start .pv-line-tag { bottom: auto; top: calc(100% + 8px); left: 0; right: auto; transform: none; }
+/* A start near the right edge (the other site's line began late) hangs its tag leftwards, still under the dot. */
+.pv-line-dot.pv-start.pv-left .pv-line-tag { left: auto; right: 0; }
+.pv-line-label { left: 4%; top: 4%; font-size: clamp(12px, 1.4vw, calc(20px * var(--pv-s, 1))); font-weight: 850; letter-spacing: 1.5px; text-transform: uppercase; color: var(--ink-2); }
+.pv-line { pointer-events: auto; outline-offset: -2px; }
+.pv-line-cursor { top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--ink) 45%, transparent); pointer-events: none; }
+.pv-line-dot.pv-inspect { z-index: 2; animation: none; pointer-events: none; }
+.pv-line-dot.pv-inspect[hidden], .pv-line-cursor[hidden] { display: none; }
+.pv-inspect.pv-right .pv-line-tag { left: 0; transform: none; }
+.pv-layer[data-motion="off"], .pv-layer[data-motion="off"]::before, .pv-layer[data-motion="off"] *, .pv-layer[data-motion="off"] *::before, .pv-outside[data-motion="off"] * { animation: none !important; }
+.pv-layer[data-motion="off"] .pv-line-path { stroke-dashoffset: 0; }
+.pv-layer[data-motion="off"] .pv-line-area { opacity: 1; }
+@keyframes pv-rise { from { transform: scaleY(0); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pv-draw { to { stroke-dashoffset: 0; } }
+@keyframes pv-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pv-pop { from { transform: scale(0); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pv-rise-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Shared bits ---------- */
+.profile-shell[data-design="story"] { --pv-tint: oklch(.8 .12 var(--pv-hue)); --pv-vivid: oklch(.78 .15 var(--pv-hue)); --pv-on-vivid: #0d0d0b; }
+[data-theme="light"] .profile-shell[data-design="story"] { --pv-tint: oklch(.5 .15 var(--pv-hue)); --pv-vivid: oklch(.62 .16 var(--pv-hue)); --pv-on-vivid: #fff; }
+.pv-modes { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.pv-modes button { font: inherit; font-size: 11.5px; font-weight: 700; padding: 5px 11px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); cursor: pointer; }
+.pv-modes button.on { background: var(--panel); color: var(--ink); box-shadow: 0 2px 8px color-mix(in srgb, #000 25%, transparent); }
+.pv-link { align-self: flex-start; font-size: 13px; font-weight: 700; color: var(--pv-tint, var(--accent)); text-decoration: none; }
+.pv-link:hover { text-decoration: underline; }
+/* A fact's name that opens its game. */
+.pv-fact-link { align-self: flex-start; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--pv-tint, var(--accent)); text-align: left; cursor: pointer; }
+.pv-fact-link:hover { text-decoration: underline; }
+/* A game link while its game is on the board: the way back to the chapter's own board. */
+.pv-link-back::before { content: "←"; display: inline-block; margin-right: 6px; transition: transform .2s cubic-bezier(.16,1,.3,1); }
+.pv-link-back:hover::before { transform: translateX(-3px); }
+
+/* ---------- Story ---------- */
+/* A quiet wash of the chapter's hue along the top edge, not a glare in the corner. */
+.profile-shell[data-design="story"] { transition: --pv-hue .9s ease;
+  background: linear-gradient(180deg, oklch(.6 .12 var(--pv-hue) / .10), transparent 34%), var(--panel);
+  box-shadow: inset 0 1px 0 oklch(.75 .12 var(--pv-hue) / .35), 0 18px 50px color-mix(in oklab, #000 28%, transparent); }
+[data-theme="light"] .profile-shell[data-design="story"] { background: linear-gradient(180deg, oklch(.9 .06 var(--pv-hue) / .55), transparent 34%), var(--panel); box-shadow: inset 0 1px 0 oklch(.7 .1 var(--pv-hue) / .45), 0 18px 50px color-mix(in oklab, #000 12%, transparent); }
+.profile-shell[data-design="story"] .profile-head { background: transparent; border-bottom: 0; padding: 14px 20px 8px; }
+.profile-shell[data-design="story"] .profile-eyebrow { color: var(--pv-tint); }
+.pv-story-progress { display: flex; flex-shrink: 0; gap: 4px; padding: 2px 20px 4px; }
+.pv-story-progress:empty { display: none; }
+.pv-seg { flex: 1 1 0; min-width: 0; height: 4px; padding: 0; border: 0; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--ink) 14%, transparent); cursor: pointer; position: relative; }
+.pv-seg::after { content: ""; position: absolute; inset: -8px 0; }
+.pv-seg i { display: block; height: 100%; width: 0; background: var(--ink); border-radius: 2px; }
+.pv-seg.done i { width: 100%; opacity: .7; }
+.pv-seg.on i { width: 100%; background: var(--pv-vivid); }
+.pv-story-progress[data-playing="on"] .pv-seg.on i { animation: pv-progress linear both; }
+@keyframes pv-progress { from { width: 0; } to { width: 100%; } }
+.pv-story-host { container: story-panel / inline-size; padding: 10px 26px 12px !important; cursor: default; }
+.pv-story { display: flex; flex-direction: column; justify-content: flex-start; gap: 16px; min-height: 100%; box-sizing: border-box; padding: 6px 0 10px; }
+.pv-story[data-animate="on"] > * { animation: pv-rise-in .6s cubic-bezier(.2,.8,.2,1) both; }
+.pv-story[data-animate="on"] > :nth-child(2) { animation-delay: 70ms; } .pv-story[data-animate="on"] > :nth-child(3) { animation-delay: 140ms; }
+.pv-story[data-animate="on"] > :nth-child(4) { animation-delay: 210ms; } .pv-story[data-animate="on"] > :nth-child(5) { animation-delay: 280ms; } .pv-story[data-animate="on"] > :nth-child(n+6) { animation-delay: 340ms; }
+.pv-story-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pv-story-chapter { flex-shrink: 1; min-width: 0; }
+.pv-story-top :is(.pv-filter, .pv-modes) { min-width: 0; max-width: 100%; overflow-x: auto; }
+.pv-story-top :is(.pv-filter, .pv-modes) button { flex-shrink: 0; white-space: nowrap; }
+/* The chapter's name: large enough to read as the chapter's title, still in the chapter's colour. */
+.pv-story-chapter { display: inline-flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; letter-spacing: .9px; line-height: 1.2; text-transform: uppercase; color: var(--pv-tint); }
+.pv-story-hero { display: flex; flex-direction: column; gap: 8px; }
+.pv-story-figure:has(> img) { --pv-flag-space: 44px; display: flex; align-items: center; gap: 10px; }
+.pv-story-figure > img { width: 34px; height: 24px; border-radius: 4px; translate: 0 6px; }
+.pv-story-figure { font-size: clamp(66px, 7.4vw, 128px); font-weight: 850; line-height: .88; letter-spacing: -.045em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+  background: linear-gradient(175deg, var(--ink) 35%, var(--pv-tint) 130%); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: .04em; }
+.pv-story-hero.is-text .pv-story-figure { font-size: clamp(34px, 3.5vw, 58px); line-height: 1.02; letter-spacing: -.025em; text-wrap: balance; }
+.pv-story-phrase { white-space: nowrap; }
+.pv-story-label { font-size: 16px; font-weight: 700; color: var(--pv-tint); }
+.pv-story-lead { margin: 0; font-size: 16px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
+.pv-facts { margin: 4px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); column-gap: 28px; border-top: 1px solid var(--line); }
+.pv-fact { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); min-width: 0; }
+.pv-fact dt { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--ink-2); min-width: 0; }
+.pv-fact dt small { font-size: 11.5px; color: var(--ink-3, var(--ink-2)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-fact dd { margin: 0; font-size: 19px; font-weight: 780; letter-spacing: -.3px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; color: var(--ink-2); }
+.pv-wdl { display: flex; gap: 3px; height: 58px; border-radius: 16px; overflow: hidden; }
+.pv-wdl-seg { flex: 1 1 0; min-width: max-content; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; padding: 0 14px; color: #0f0f0d; transition: flex-grow .42s cubic-bezier(.2,.8,.2,1), padding .42s; }
+.pv-wdl-seg.is-empty { min-width: 0; padding: 0; overflow: hidden; }
+.pv-wdl-seg.is-empty > * { visibility: hidden; }
+.pv-wdl-seg b { font-size: 19px; font-weight: 850; line-height: 1.1; font-variant-numeric: tabular-nums; } .pv-wdl-seg small { font-size: 10.5px; font-weight: 750; letter-spacing: 1px; text-transform: uppercase; opacity: .7; }
+.pv-wdl-seg.w { background: var(--q-best); } .pv-wdl-seg.d { background: color-mix(in srgb, var(--ink-2) 75%, var(--panel)); } .pv-wdl-seg.l { background: var(--q-miss); }
+@keyframes pv-grow { from { transform: scaleX(0); opacity: 0; } to { transform: none; opacity: 1; } }
+.pv-reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.pv-reasons li { position: relative; padding-left: 20px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.pv-reasons li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 8px; height: 8px; border-radius: 50%; background: var(--pv-vivid); box-shadow: 0 0 10px var(--pv-vivid); }
+.pv-rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pv-rank li { border-bottom: 1px solid var(--line-soft); }
+.pv-rank-row { width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) 70px 52px; align-items: center; gap: 12px; padding: 8px 4px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .15s; }
+.pv-rank-row:hover, .pv-rank li.on .pv-rank-row { background: color-mix(in srgb, var(--pv-vivid) 10%, transparent); }
+.pv-rank-head { display: flex; justify-content: space-between; padding: 0 4px 2px 38px; font-size: 10.5px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink-2); }
+.pv-openings { display: flex; flex-direction: column; gap: 8px; }
+.pv-rank-no { font-family: var(--font-mono); font-size: 12px; color: var(--pv-tint); }
+.pv-rank-name { display: flex; flex-direction: column; font-size: 14px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-rank-name small { font-size: 11.5px; font-weight: 500; color: var(--ink-2); }
+.pv-rank-meter { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.pv-rank-meter i { display: block; height: 100%; width: var(--v); background: var(--pv-vivid); border-radius: 3px; }
+.pv-rank-value { font-size: 13px; font-weight: 750; text-align: right; font-variant-numeric: tabular-nums; }
+.profile-nav.pv-story-nav { border-top: 0; background: transparent; padding: 10px 18px 16px; gap: 10px; }
+.pv-round { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); background: color-mix(in srgb, var(--panel) 60%, transparent); color: var(--ink); cursor: pointer; transition: background .15s, border-color .15s; }
+.pv-round:hover:not(:disabled) { border-color: var(--pv-tint); }
+.pv-round:disabled { opacity: .3; cursor: default; }
+.pv-round svg { width: 16px; height: 16px; }
+:is(.pv-next, .pv-prev) { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; column-gap: 12px; text-align: left; padding: 8px 20px; min-height: 48px; border: 0; border-radius: 999px; cursor: pointer;
+  font: inherit; background: var(--pv-vivid); color: var(--pv-on-vivid); box-shadow: 0 10px 30px -10px oklch(.6 .17 var(--pv-hue) / .8); transition: transform .18s cubic-bezier(.2,.8,.2,1), filter .15s; }
+.pv-next:hover { filter: brightness(1.06); }
+/* A light press: the button dips while held and springs back (workspace story renderNav adds the release). */
+:is(.pv-next, .pv-prev):active:not(:disabled) { transform: scale(.97); transition-duration: .08s; }
+.pv-next-kicker { font-size: 10px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; opacity: .7; }
+.pv-next-title { grid-row: 2; font-size: 15px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-next-arrow { grid-row: 1 / 3; grid-column: 2; font-size: 20px; font-weight: 800; transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+.pv-next:hover .pv-next-arrow { transform: translateX(3px); }
+.pv-prev { background: color-mix(in srgb, var(--ink) 8%, var(--panel)); color: var(--ink-2); box-shadow: none; }
+.pv-prev:disabled { opacity: .35; cursor: default; }
+.pv-prev:hover .pv-next-arrow { transform: translateX(-3px); }
+/* On the last chapter the next button folds away to nothing and the previous one slides over to fill the row;
+   back on an earlier chapter it opens out again. Its words never wrap while it narrows, they fade first. */
+.pv-story-nav > .pv-next { overflow: hidden; white-space: nowrap;
+  transition: transform .18s cubic-bezier(.2,.8,.2,1), filter .15s, flex-grow .55s cubic-bezier(.65,0,.35,1), padding .55s cubic-bezier(.65,0,.35,1), margin .55s cubic-bezier(.65,0,.35,1), box-shadow .3s, opacity .3s .2s, visibility 0s; }
+.pv-story-nav > .pv-prev { transition: transform .18s cubic-bezier(.2,.8,.2,1), filter .15s, flex-grow .55s cubic-bezier(.65,0,.35,1); }
+.pv-story-nav.is-last > .pv-next { flex-grow: 0; padding-inline: 0; margin-left: -10px; opacity: 0; visibility: hidden; box-shadow: none; pointer-events: none;
+  transition: transform .18s cubic-bezier(.2,.8,.2,1), filter .15s, flex-grow .55s cubic-bezier(.65,0,.35,1), padding .55s cubic-bezier(.65,0,.35,1), margin .55s cubic-bezier(.65,0,.35,1), box-shadow .2s, opacity .18s, visibility 0s .55s; }
+/* Mate in one: "Don't believe you missed that? Check for yourself:" and the game's link on one line. */
+.pv-link-line { margin: 0; font-size: 13px; color: var(--ink-2); }
+.pv-link-line > .pv-link { display: inline; }
+.pv-link-line:has(> .pv-link[hidden]) { display: none; }
+/* The overview's one heading-free control: Share your results, larger and centred a little way down the panel. */
+.pv-share-results { display: flex; justify-content: center; padding-top: 22px; }
+.pv-share-results > .profile-share-results { margin: 0; font-size: 16px; font-weight: 750; min-height: 48px; padding: 12px 34px; border-radius: 12px; }
+.pv-play-icon { width: 12px; height: 14px; display: block; }
+.pv-play-icon[data-state="play"] { clip-path: polygon(10% 0, 100% 50%, 10% 100%); background: currentColor; margin-left: 3px; }
+.pv-play-icon[data-state="pause"] { border-left: 4px solid currentColor; border-right: 4px solid currentColor; box-sizing: border-box; width: 12px; }
+.profile-board-caption[data-design="story"] { color: var(--ink-2); }
+
+/* Story: header, filter, lists */
+.pv-head-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pv-back { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); background: transparent; color: var(--ink); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.pv-back:hover { border-color: var(--pv-tint); background: color-mix(in srgb, var(--pv-vivid) 10%, transparent); transform: translateX(-2px); }
+.pv-back svg { width: 14px; height: 14px; }
+.profile-shell[data-design="story"] .profile-head-title { font-size: 16px; }
+.pv-compare { padding: 6px 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); background: transparent; color: var(--ink-2); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.pv-compare:hover { color: var(--ink); border-color: var(--pv-tint); }
+/* Compare: switch the deck to another player read before, on the same chapter (story.js toggleCompare). */
+.pv-head-actions { position: relative; display: flex; align-items: center; gap: 6px; flex: none; }
+.pv-compare.on { color: var(--ink); border-color: var(--pv-tint); }
+/* Comparing: the other player's name (press to show them) and a × that ends the comparison. */
+.pv-compare.is-pair { display: inline-flex; align-items: stretch; padding: 0; max-width: 190px; cursor: default; color: var(--ink); border-color: color-mix(in srgb, var(--pv-tint, var(--accent)) 55%, transparent); background: color-mix(in srgb, var(--pv-vivid, var(--accent)) 9%, transparent); }
+.pv-compare-swap, .pv-compare-stop { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; transition: color .15s, background .15s; }
+.pv-compare-swap { min-width: 0; padding: 6px 6px 6px 12px; border-radius: 999px 0 0 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-compare-stop { flex: none; display: grid; place-items: center; width: 24px; padding: 0 4px 0 0; border-radius: 0 999px 999px 0; color: var(--ink-2); font-size: 15px; line-height: 1; }
+.pv-compare-swap:hover { background: color-mix(in srgb, var(--pv-vivid, var(--accent)) 12%, transparent); }
+.pv-compare-stop:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.pv-compare-swap:focus-visible, .pv-compare-stop:focus-visible { outline: 2px solid var(--pv-tint, var(--accent)); outline-offset: -2px; }
+.pv-compare-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; min-width: 220px; max-width: 280px; max-height: 320px; overflow: auto; display: grid; gap: 2px; padding: 6px; border-radius: 12px; outline: none;
+  background: color-mix(in srgb, var(--panel) 92%, var(--ink) 4%); border: 1px solid var(--line); box-shadow: 0 18px 44px -14px color-mix(in srgb, #000 60%, transparent); transform-origin: top right; }
+.pv-compare-head { padding: 4px 10px 2px; font-size: 10px; font-weight: 800; letter-spacing: 1.3px; text-transform: uppercase; color: var(--ink-2); }
+.pv-compare-item { display: grid; gap: 1px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background .12s; }
+.pv-compare-item strong { font-size: 13px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-compare-item small { font-size: 11px; color: var(--ink-2); }
+.pv-compare-item:hover, .pv-compare-item:focus-visible { outline: none; background: color-mix(in srgb, var(--pv-vivid, var(--accent)) 14%, transparent); }
+.pv-compare-empty { margin: 0; padding: 8px 10px; font-size: 12px; line-height: 1.45; color: var(--ink-2); }
+/* Settings: the gear next to Compare, which games count (workspace.js fillSettings, filters.js). */
+.profile-head-actions { position: relative; }
+.pv-head-name { display: grid; gap: 1px; min-width: 0; }
+.pv-head-name .profile-head-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-set-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; line-height: 18px; }
+.pv-set-top .pv-compare-head { flex: none; }
+.pv-set-note { margin: 0; padding: 4px 10px 2px 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 650; color: var(--pv-tint, var(--accent)); }
+.pv-settings { position: relative; width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); background: transparent; color: var(--ink-2); cursor: pointer; transition: color .15s, border-color .15s, transform .3s cubic-bezier(.2,.8,.2,1); }
+.pv-settings svg { width: 15px; height: 15px; display: block; }
+.pv-settings:hover, .pv-settings.on { color: var(--ink); border-color: var(--pv-tint, var(--accent)); }
+.pv-settings.on { transform: rotate(30deg); }
+.pv-settings:focus-visible { outline: 2px solid var(--pv-tint, var(--accent)); outline-offset: 2px; }
+.pv-settings.active::after { content: ''; position: absolute; top: 1px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: var(--pv-vivid, var(--accent)); box-shadow: 0 0 0 2px var(--panel); }
+.pv-settings-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: 272px; max-height: min(600px, calc((100vh - 140px) / var(--pv-s, 1))); overflow: auto; display: grid; gap: 2px; padding: 6px; border-radius: 12px; outline: none;
+  background: color-mix(in srgb, var(--panel), var(--ink) 4%); border: 1px solid var(--line); box-shadow: 0 18px 44px -14px color-mix(in srgb, #000 60%, transparent); transform-origin: top right; }
+.pv-settings-menu .pv-compare-head:not(:first-child) { margin-top: 8px; }
+.pv-set-row, .pv-set-switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 4px 10px; border-radius: 8px; }
+.pv-set-label { font-size: 12.5px; font-weight: 650; color: var(--ink); text-align: left; }
+.pv-set-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.pv-set-seg button { font: inherit; font-size: 11px; font-weight: 700; padding: 4px 9px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); cursor: pointer; transition: color .15s, background .15s; }
+.pv-set-seg button:hover { color: var(--ink); }
+.pv-set-seg button.on { color: var(--ink); background: var(--panel); box-shadow: 0 1px 4px color-mix(in srgb, #000 22%, transparent), 0 0 0 1px color-mix(in srgb, var(--pv-tint, var(--accent)) 35%, transparent); }
+.pv-set-switch { width: 100%; border: 0; background: transparent; font: inherit; cursor: pointer; transition: background .12s; }
+.pv-set-switch:hover, .pv-set-switch:focus-visible { outline: none; background: color-mix(in srgb, var(--pv-vivid, var(--accent)) 10%, transparent); }
+.pv-set-track { position: relative; flex: none; width: 30px; height: 17px; border-radius: 999px; background: color-mix(in oklab, var(--ink-3, var(--ink-2)) 26%, var(--panel)); box-shadow: inset 0 1px 2px #0003; transition: background .25s; }
+.pv-set-thumb { position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--ink-2); box-shadow: 0 1px 3px #0004; transition: transform .3s cubic-bezier(.22,1.4,.36,1), background .25s; }
+.pv-set-switch[aria-checked="true"] .pv-set-track { background: color-mix(in oklab, var(--pv-vivid, var(--accent)) 50%, var(--panel)); }
+.pv-set-switch[aria-checked="true"] .pv-set-thumb { transform: translateX(13px); background: var(--panel); }
+.pv-set-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 10px 4px; }
+.pv-set-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 6px 3px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--pv-tint, var(--accent)) 45%, transparent); background: color-mix(in srgb, var(--pv-vivid, var(--accent)) 12%, transparent); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.pv-set-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-set-chip i { font-style: normal; font-size: 14px; line-height: 1; color: var(--ink-2); }
+.pv-set-chip:hover i, .pv-set-chip:focus-visible i { color: var(--ink); }
+.pv-set-search { margin: 2px 8px 2px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 4%, transparent); color: var(--ink); font: inherit; font-size: 12.5px; outline: none; }
+.pv-set-search:focus { border-color: var(--pv-tint, var(--accent)); }
+/* One ring only: the tinted border. The shell's accent outline (profile.css) would draw a second, green one around it. */
+.profile-shell .pv-set-search:focus-visible { outline: none; }
+.pv-set-opps { display: grid; gap: 1px; }
+.pv-set-opp { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background .12s; }
+.pv-set-opp strong { font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-set-opp small { grid-column: 1; font-size: 11px; color: var(--ink-2); }
+.pv-set-opp i { grid-column: 2; grid-row: 1 / span 2; font-style: normal; font-size: 11px; font-weight: 700; color: var(--pv-tint, var(--accent)); opacity: 0; transition: opacity .12s; }
+.pv-set-opp:hover, .pv-set-opp:focus-visible { outline: none; background: color-mix(in srgb, var(--pv-vivid, var(--accent)) 12%, transparent); }
+.pv-set-opp:hover i, .pv-set-opp:focus-visible i { opacity: 1; }
+/* Reserve the Reset button's padding and border as well as its line height. */
+.pv-set-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 8px 10px 4px; border-top: 1px solid var(--line); box-sizing: border-box; min-height: calc(1lh + 21px); font-size: 11.5px; color: var(--ink-2); }
+.pv-set-reset { padding: 3px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); background: transparent; color: var(--ink); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.pv-set-reset:hover { border-color: var(--pv-tint, var(--accent)); }
+/* Delete profile data: a quiet last line that turns red on hover, then asks once more in place. */
+.pv-set-delete { margin-top: 4px; padding: 7px 10px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; background: transparent; color: var(--ink-2); font: inherit; font-size: 11.5px; font-weight: 700; text-align: left; cursor: pointer; transition: color .12s, background .12s; }
+.pv-set-delete:hover, .pv-set-delete:focus-visible { outline: none; color: var(--q-blunder); background: color-mix(in srgb, var(--q-blunder) 9%, transparent); }
+.pv-set-delete-confirm { display: grid; gap: 8px; margin-top: 4px; padding: 9px 10px 6px; border-top: 1px solid var(--line); }
+.pv-set-delete-confirm p { margin: 0; font-size: 11.5px; line-height: 1.35; color: var(--ink); }
+.pv-set-delete-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.pv-set-reset.pv-set-danger { border-color: transparent; background: var(--q-blunder); color: #fff; }
+.pv-set-reset.pv-set-danger:hover, .pv-set-reset.pv-set-danger:focus-visible { border-color: transparent; background: color-mix(in srgb, var(--q-blunder) 85%, #000); }
+@media (prefers-reduced-motion: reduce) { .pv-settings, .pv-set-thumb, .pv-set-track { transition: none; } }
+.pv-filter { position: relative; display: inline-flex; gap: 2px; padding: 3px; margin-left: auto; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.pv-filter button { position: relative; z-index: 1; font: inherit; font-size: 11.5px; font-weight: 700; padding: 5px 11px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); cursor: pointer; transition: color .2s; }
+.pv-filter button.on, .pv-filter button:hover { color: var(--ink); }
+.pv-filter-thumb { position: absolute; z-index: 0; left: 3px; top: 3px; bottom: 3px; width: 0; border-radius: 999px; background: var(--panel); box-shadow: 0 2px 8px color-mix(in srgb, #000 25%, transparent), 0 0 0 1px color-mix(in srgb, var(--pv-tint) 35%, transparent); transition: transform .32s cubic-bezier(.2,.8,.2,1), width .32s cubic-bezier(.2,.8,.2,1); }
+.pv-story-top:not(:has(.pv-story-chapter)) { justify-content: flex-end; }
+
+/* Fit chapter titles and their time controls to the panel, including narrow desktop panels. */
+.pv-story-top:has(> :is(.pv-filter, .pv-modes)) {
+  --story-header-gap: clamp(4px, 1.5cqi, 10px);
+  --story-filter-room: 100px;
+  flex-wrap: nowrap; gap: var(--story-header-gap);
+  margin-inline: clamp(-23px, calc((100cqi - 360px) / 2), 0px);
+}
+/* Reserve enough room for All through Rapid before extra choices scroll. */
+.pv-story-top:has(> .pv-filter > [data-value="all"] ~ button:nth-of-type(4)) { --story-filter-room: 124px; }
+.pv-story-top:has(> :is(.pv-filter, .pv-modes)) > .pv-story-chapter {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: none; max-width: calc(100% - var(--story-filter-room) - var(--story-header-gap));
+  font-size: clamp(11px, 3.25cqi, 17px); letter-spacing: clamp(0px, calc(.4cqi - 1.1px), .9px);
+}
+.pv-story-top > :is(.pv-filter, .pv-modes) button {
+  font-size: clamp(10px, 2.45cqi, 11.5px); padding-inline: clamp(2px, calc(4cqi - 9px), 11px);
+}
+@container story-panel (width < 235px) {
+  .pv-story-top:has(> :is(.pv-filter, .pv-modes)) > .pv-story-chapter { font-size: 10px; letter-spacing: -.25px; }
+}
+.pv-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pv-points li { position: relative; padding-left: 18px; font-size: 16px; line-height: 1.45; color: var(--ink-2); }
+.pv-points li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 7px; height: 7px; border-radius: 50%; background: var(--pv-vivid); }
+/* The intro: the period and site as a tinted line, then the games and hours as two figures side by side. */
+.pv-intro { display: flex; flex-direction: column; gap: 12px; }
+.pv-intro-period { margin: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--pv-tint); }
+.pv-intro-period i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .7; }
+.pv-intro-stats { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.pv-intro-stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 3px; min-width: 0; padding: 14px 12px 2px; text-align: center; }
+.pv-intro-stat + .pv-intro-stat { border-left: 1px solid var(--line-soft); }
+.pv-intro-stat dd { margin: 0; font-size: clamp(30px, 2.6vw, 42px); font-weight: 850; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pv-intro-stat dt { font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.pv-facts.pv-facts-4, .pv-story[data-slide="numbers"] .pv-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pv-tabs { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.pv-tabs button { font: inherit; font-size: 12px; font-weight: 700; padding: 5px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); cursor: pointer; transition: background .2s, color .2s; }
+.pv-tabs button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 6px color-mix(in srgb, #000 22%, transparent); }
+.pv-tabs button:hover:not(.on) { color: var(--ink); }
+.pv-cmp-wrap { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.pv-cmp-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 10.5px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink-2); }
+.pv-cmp-key { display: inline-flex; align-items: center; gap: 6px; letter-spacing: .4px; text-transform: none; font-weight: 700; }
+.pv-cmp-key i, .pv-cmp-bars i { display: inline-block; border-radius: 3px; }
+.pv-cmp-key i { width: 10px; height: 4px; margin-left: 6px; }
+.pv-cmp-key i.you, .pv-cmp-bars i.you { background: var(--pv-vivid); }
+.pv-cmp-key i.typical, .pv-cmp-bars i.typical { background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.pv-cmp-list { list-style: none; margin: 0; padding: 0 6px 0 0; max-height: 196px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; border-top: 1px solid var(--line); scrollbar-width: thin; }
+/* Only a short fade at the bottom edge, and only while more rows wait below (story.js signatureView). */
+.pv-cmp-list.pv-more { mask-image: linear-gradient(180deg, #000 calc(100% - 26px), transparent); }
+.pv-cmp { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(70px, 1fr) 58px; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); box-sizing: border-box; overflow: clip; }
+.pv-cmp-label { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-cmp-bars { display: flex; flex-direction: column; gap: 3px; }
+.pv-cmp-bars i { height: 5px; min-width: 2px; transform-origin: left; animation: pv-grow .7s cubic-bezier(.2,.8,.2,1) both; }
+.pv-cmp-values { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.pv-cmp-values b { font-size: 13px; } .pv-cmp-values small { font-size: 11px; color: var(--ink-2); }
+.pv-legend { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; color: var(--ink-2); }
+.pv-legend-dot { width: 10px; height: 10px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 40%, transparent); margin-left: 4px; }
+.pv-legend-dot.pv-legend-good { background: var(--q-best); }
+/* Greatest hits: results by opponent rating, each square painted with its slice of loss, draw and win (board-viz.js results).
+   The endings chapter's Draws columns use the same silver. */
+.pv-results, .pv-columns, .pv-legend { --pv-draw: color-mix(in srgb, var(--ink-2) 75%, var(--panel)); }
+.pv-results .pv-tile::before { background: var(--g, var(--c)); }
+/* Dense charts (results over time: up to 24 columns of 8 squares) rise without the blurred glow,
+   which is what made the draw-in stutter; their squares follow each other closely (board-viz.js results), so the eye reads one sweep. */
+.pv-columns-dense .pv-tile::before { box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent); }
+.pv-legend-dot.pv-legend-draw { background: var(--pv-draw); }
+.pv-legend-dot.pv-legend-loss { background: var(--q-miss); }
+.pv-legend-dot.pv-legend-faint { background: color-mix(in srgb, var(--q-best) 45%, transparent); }
+.pv-legend-head { font-weight: 650; color: var(--ink); }
+/* The rating chart's key: one dot per line, in that line's colour (the first takes the chart's). */
+.pv-legend-dot.pv-legend-line { background: var(--pv-c, var(--accent)); }
+.pv-legend:has(.pv-legend-line) { gap: 6px 10px; font-size: 13px; font-weight: 650; color: var(--ink); }
+.pv-legend-line ~ .pv-legend-line { margin-left: 14px; }
+/* The results charts' share axis, just left of the board (board-viz.js results): 0% on the bottom edge, 100% on the top. */
+.pv-outside > .pv-axis-tick { position: absolute; left: -8px; transform: translate(-100%, -50%); font-size: clamp(9px, .9vw, calc(12.5px * var(--pv-s, 1))); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; color: var(--ink-2); animation: pv-fade .4s ease var(--d, 0ms) both; }
+.pv-outside > .pv-axis-tick::after { content: ""; position: absolute; left: calc(100% + 3px); top: 50%; width: 4px; height: 1px; background: color-mix(in srgb, var(--ink) 35%, transparent); }
+
+/* Charts: values on the bars, dense columns, habit dots */
+.pv-layer > .pv-col-value { display: block; text-align: center; padding: 0 0 4px; transform: translateY(-100%); line-height: 1.1; white-space: nowrap; }
+.pv-col-value.pv-muted { color: var(--ink-2); font-weight: 700; }
+.pv-columns-dense .pv-col-value { font-size: clamp(9px, .85vw, calc(13px * var(--pv-s, 1))); }
+.pv-columns-dense .pv-col-label { font-size: clamp(8px, .72vw, calc(11px * var(--pv-s, 1))); letter-spacing: .2px; }
+/* Results over time names every column ("NOV", "DEC"): with up to 24 of them, the names close up so each stays under its own column. */
+.pv-outside.pv-columns-dense.pv-has-axis > .pv-col-label { letter-spacing: 0; font-size: clamp(7.5px, .64vw, calc(10px * var(--pv-s, 1))); }
+.pv-columns-dense .pv-tile::before { left: 7%; right: 7%; border-radius: 4px; }
+
+/* Playstyle comparison: four habit cards, one on each quarter of the board. */
+.pv-signature-chart {
+  container-type: inline-size;
+  --sig-you: color-mix(in oklab, var(--pv-c, var(--accent)) 68%, var(--ink));
+  --sig-rule: color-mix(in srgb, var(--ink) 27%, transparent);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.pv-signature-chart.pv-dim::before { background: color-mix(in srgb, var(--bg) 83%, transparent); }
+.pv-sig-you { color: var(--sig-you); }
+.pv-sig-typical { color: var(--ink-2); }
+.pv-sig-values { display: flex; gap: 1em; font-size: .84em; }
+.pv-sig-values > span { white-space: nowrap; }
+.pv-sig-value-label { font-weight: 650; }
+
+.pv-sig-cards { inset: 0; margin: 0; padding: 3%; list-style: none; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); gap: 2.5%; font-size: clamp(9px, 3.45cqw, 21px); }
+.pv-sig-card {
+  display: grid;
+  grid-template-rows: 2.3em minmax(0, 1fr) auto;
+  place-items: center;
+  gap: .24em;
+  min-width: 0;
+  padding: 5% 7%;
+  border: 1px solid var(--sig-rule);
+  border-radius: .78em;
+  background: radial-gradient(ellipse at 50% 22%, color-mix(in oklab, var(--panel) 88%, var(--sig-you)), var(--panel) 82%);
+  text-align: center;
+}
+.pv-sig-card:not(:has(.pv-sig-illustration)) { grid-template-rows: 1fr auto; }
+.pv-sig-card strong { font-size: 1.12em; font-weight: 750; line-height: 1.08; text-wrap: balance; }
+.pv-sig-illustration { width: 100%; margin: 0; display: grid; justify-items: center; gap: .34em; }
+.pv-sig-illustration figcaption { color: var(--ink-2); font-size: clamp(7px, 2.34cqw, 14px); line-height: 1.1; font-weight: 650; }
+.pv-sig-diagram { width: 100%; display: flex; justify-content: center; gap: .35em; }
+.pv-sig-diagram-board {
+  --cell: clamp(10px, calc(7.2cqw - 5px), 40px);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--files), minmax(0, 1fr));
+  width: min(100%, calc(var(--files) * var(--cell)));
+  align-self: center;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: .22em;
+  box-shadow: 0 0 0 1px var(--sig-rule), 0 .22em .65em #0004;
+}
+.pv-sig-diagram-board[data-ranks="4"] { --cell: clamp(10px, calc(6.5cqw - 6px), 35px); }
+.pv-sig-diagram-board > span { display: grid; place-items: center; aspect-ratio: 1; }
+.pv-sig-diagram-board .is-light { background: var(--sq-light); }
+.pv-sig-diagram-board .is-dark { background: var(--sq-dark); }
+.pv-sig-diagram-board .is-highlight { background: color-mix(in oklab, var(--sig-you) 72%, var(--sq-dark)); box-shadow: inset 0 0 0 1px var(--sig-you); }
+.pv-sig-diagram-board img { width: 96%; height: 96%; object-fit: contain; }
+.pv-sig-diagram-board svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: #165646;
+  stroke: #165646;
+  stroke-width: .095;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 .65px #caefdd);
+}
+.pv-sig-diagram pre {
+  margin: 0;
+  padding: .4em .8em;
+  background: color-mix(in oklab, var(--panel) 74%, var(--ink));
+  border: 1px solid var(--sig-rule);
+  border-radius: .4em;
+  color: var(--ink);
+  font: 600 .77em/1.35 ui-monospace, monospace;
+  text-align: left;
+}
+.pv-sig-card .pv-sig-values { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; padding-top: .35em; border-top: 1px solid var(--sig-rule); }
+.pv-sig-card .pv-sig-values > span { display: grid; justify-items: center; gap: .12em; }
+.pv-sig-card .pv-sig-values > span + span { border-left: 1px solid var(--sig-rule); }
+.pv-sig-card .pv-sig-value-label { font-size: .86em; }
+.pv-sig-card .pv-sig-values b { font-size: 1.3em; }
+
+.pv-bubble { display: grid; place-items: center; pointer-events: auto; }
+/* A fixed-size disc scaled by --s: scaling is composited, so resizing never re-lays out (no shimmer). */
+.pv-bubble::before { content: ""; width: 82%; aspect-ratio: 1; scale: var(--s, 0); border-radius: 50%; background: var(--c); box-shadow: 0 0 18px -6px var(--c); animation: pv-pop .45s cubic-bezier(.2,.9,.25,1.2) var(--d, 0ms) both; }
+.pv-bubble-day { display: flex; align-items: center; justify-content: center; font-size: clamp(10px, 1vw, calc(14px * var(--pv-s, 1))); font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: var(--ink-2); }
+.pv-layer.pv-leaving { z-index: 4; }
+/* A new time control morphs the chart that is already there: dots and columns glide to their new size and colour. */
+.pv-bubble::before { transition: scale .6s cubic-bezier(.33,1,.68,1), background-color .55s ease, box-shadow .55s ease; will-change: scale; }
+.pv-bubble-band { align-content: center; gap: 1px; line-height: 1.1; letter-spacing: 0; }
+.pv-bubble-band b { font-weight: 750; }
+.pv-bubble-band small { font-size: .82em; font-weight: 600; opacity: .8; }
+.pv-tile::before { transition: height .11s linear var(--md, 0ms), background-color .55s ease, border-radius .2s ease var(--md, 0ms); }
+.pv-layer > .pv-col-value { transition: top .5s cubic-bezier(.3,.8,.3,1); }
+.pv-tile-empty { pointer-events: none; }
+.pv-col-label.pv-col-plain { text-transform: none; letter-spacing: .2px; }
+.profile-board-caption .pv-legend { justify-content: center; }
+.profile-board-caption .pv-legend.pv-legend-below { margin-top: 20px; }
+/* Rating ranges may wrap onto two lines under narrow columns. */
+.profile-board-caption .pv-legend.pv-legend-below.pv-legend-ranges { margin-top: 32px; }
+/* Increase granularity (clock): columns split into slivers that slide apart, then fill to their own level (board-viz.js regroupFrom). */
+.pv-regrouping.pv-dim::before, .pv-dim-steady.pv-dim::before { animation: none; }
+.pv-regrouping .pv-tile::before { animation: none; }
+.pv-regroup-moving > .pv-tile { transition: left .46s cubic-bezier(.3,.8,.25,1) var(--gd, 0ms), width .46s cubic-bezier(.3,.8,.25,1) var(--gd, 0ms); }
+.pv-layer.pv-regroup-old { z-index: 6; background: transparent; animation: none; }
+.pv-regroup-old:not(.pv-regroup-moving) > .pv-tile { visibility: hidden; }
+.pv-regroup-wait > * { opacity: 0 !important; }
+
+/* The clock's "Increase granularity" switch: the puzzle Rating switch, in the chapter's colour. */
+/* The chapter name lines up with the time-control pills, not with the middle of the stack. */
+.pv-story-top:has(> .pv-filter-stack) { align-items: flex-start; }
+.pv-story-top:has(> .pv-filter-stack) > .pv-story-chapter { padding-top: 3px; }
+.pv-filter-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; }
+.pv-grain { position: relative; display: flex; flex: none; flex-direction: column; align-items: center; gap: 7px; min-width: 44px; min-height: 44px; padding: 4px 2px; border: 0; border-radius: 6px; background: transparent; font: inherit; color: var(--ink-2); cursor: pointer; transition: color .25s; }
+.pv-grain:hover { color: var(--ink); }
+.pv-grain[aria-checked="true"] { color: var(--pv-tint); }
+.pv-grain:focus-visible { outline: 2px solid var(--pv-tint); outline-offset: 2px; }
+.pv-grain-label { font-size: 12px; font-weight: 650; line-height: 1; letter-spacing: .2px; white-space: nowrap; }
+.pv-grain-track { position: relative; display: block; width: 44px; height: 23px; border-radius: 20px; background: color-mix(in oklab, var(--ink-3, var(--ink-2)) 22%, var(--panel)); box-shadow: inset 0 1px 3px #0003, inset 0 0 0 1px color-mix(in oklab, var(--ink-3, var(--ink-2)) 20%, transparent); transition: background .32s, box-shadow .32s; }
+.pv-grain[aria-checked="true"] .pv-grain-track { background: color-mix(in oklab, var(--pv-vivid) 44%, var(--panel)); box-shadow: inset 0 1px 3px #0002, inset 0 0 0 1px color-mix(in oklab, var(--pv-vivid) 32%, transparent); }
+.pv-grain-thumb { position: absolute; left: 3px; top: 3px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: linear-gradient(145deg, color-mix(in oklab, var(--ink-3, var(--ink-2)) 60%, var(--panel)), var(--ink-3, var(--ink-2))); box-shadow: inset 0 1px 0 #ffffff40, 0 2px 4px #0003; color: var(--panel); transform: translateX(0); transition: transform .38s cubic-bezier(.22,1.5,.36,1), background .3s; }
+.pv-grain[aria-checked="true"] .pv-grain-thumb { transform: translateX(21px); background: linear-gradient(145deg, oklch(.9 .08 var(--pv-hue)), var(--pv-vivid)); color: oklch(.3 .08 var(--pv-hue)); }
+.pv-grain-tick { width: 8px; height: 2px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; border-radius: 1px; transform: rotate(0); transition: height .25s, transform .32s cubic-bezier(.22,1.5,.36,1); }
+.pv-grain[aria-checked="true"] .pv-grain-tick { height: 5px; transform: translateY(-1px) rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .pv-grain, .pv-grain * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .profile-shell[data-design] * , .pv-layer *, .pv-layer *::before, .pv-outside * { animation: none !important; transition: none !important; } .pv-line-path { stroke-dashoffset: 0; } .pv-line-area { opacity: 1; } }
+
+/* Story: tighter rhythm so a chapter fits a laptop screen without scrolling */
+.profile-shell[data-design="story"] .pv-story { gap: 13px; padding: 4px 0 6px; }
+.profile-shell[data-design="story"] .pv-story-hero:not(.is-text) .pv-story-figure { font-size: clamp(54px, 6.2vw, 112px); }
+.profile-shell[data-design="story"] .pv-story-hero.is-text .pv-story-figure { font-size: clamp(30px, 3vw, 50px); }
+/* A long word (a username) shrinks to the panel's width rather than breaking mid-word: about .62em per character in this face. */
+.pv-story-hero.is-text:has(> .pv-story-figure[style*="--pv-word"]) { container-type: inline-size; }
+.profile-shell[data-design="story"] .pv-story-hero.is-text .pv-story-figure[style*="--pv-word"] { font-size: max(22px, min(clamp(30px, 3vw, 50px), (100cqi - var(--pv-flag-space, 0px)) / (var(--pv-word) * .62))); }
+.profile-shell[data-design="story"] .pv-story-hero { gap: 6px; }
+.profile-shell[data-design="story"] .pv-fact { padding: 9px 0; }
+.profile-shell[data-design="story"] .pv-story-lead { font-size: 15px; }
+.pv-cmp-label { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+.pv-cmp-label small { font-size: 11.5px; font-weight: 500; line-height: 1.35; color: var(--ink-2); }
+.pv-cmp.is-signature .pv-cmp-label { color: var(--ink); }
+.profile-shell[data-design="story"] .pv-story { gap: 12px; }
+.profile-shell[data-design="story"] .pv-story[data-slide="signature"] { height: 100%; }
+.pv-story[data-slide="signature"] > :not(.pv-cmp-wrap) { flex-shrink: 0; }
+.pv-story[data-slide="signature"] .pv-cmp-wrap { flex: 1; min-height: 200px; }
+.pv-story[data-slide="signature"] .pv-cmp-list { flex: 1; min-height: 0; max-height: none; }
+.pv-story[data-slide="signature"] .pv-cmp { padding: 12px 0; }
+.pv-story[data-slide="signature"] .pv-cmp-label { font-size: 14px; }
+.pv-story[data-slide="signature"] .pv-cmp-label small { font-size: 12px; }
+.pv-story[data-slide="signature"] .pv-cmp-bars { gap: 4px; }
+.pv-story[data-slide="signature"] .pv-cmp-bars i { height: 7px; }
+.pv-story[data-slide="signature"] .pv-cmp-values b { font-size: 15px; }
+.pv-story[data-slide="signature"] .pv-cmp-values small { font-size: 12px; }
+@media (max-width: 700px) {
+  .profile-shell[data-design="story"] .pv-story[data-slide="signature"] { height: auto; }
+  .pv-story[data-slide="signature"] .pv-cmp-wrap { flex: none; }
+  .pv-story[data-slide="signature"] .pv-cmp-list { flex: none; max-height: 45vh; }
+}
+.profile-shell[data-design="story"] .pv-col-label { text-transform: none; }
+
+/* Story: the comparison's heading and its You / Typical key read at a glance. */
+.pv-story[data-slide="signature"] .pv-cmp-head { font-size: 12.5px; letter-spacing: 1.1px; color: var(--ink); }
+.pv-story[data-slide="signature"] .pv-cmp-key { gap: 7px; font-size: 14px; font-weight: 750; letter-spacing: .2px; color: var(--ink-2); }
+.pv-story[data-slide="signature"] .pv-cmp-key i { width: 16px; height: 7px; margin-left: 8px; }
+/* A new time control moves the bars that are already there (story.js carrySignature), never grows them again from zero. */
+.pv-cmp-kept .pv-cmp-bars i { animation: none; }
+/* Labels under the board, the habit dots' days and hours: a size up, so they read from a normal distance. */
+.pv-outside > .pv-col-below { font-size: clamp(10.5px, 1.1vw, calc(15px * var(--pv-s, 1))); }
+.pv-outside.pv-columns-dense > .pv-col-below { font-size: clamp(9px, .8vw, calc(12px * var(--pv-s, 1))); }
+.pv-bubble-day { font-size: clamp(12px, 1.2vw, calc(16px * var(--pv-s, 1))); }
+.pv-bubble-band { font-size: clamp(10.5px, 1.1vw, calc(15px * var(--pv-s, 1))); }
+/* "Increase granularity" in the room right of the clock's big figure, so the chapter keeps its height. */
+.pv-story-hero.has-side { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; align-items: start; }
+.pv-story-hero.has-side > .pv-story-figure, .pv-story-hero.has-side > .pv-story-label { grid-column: 1; }
+.pv-story-hero.has-side > .pv-grain { grid-column: 2; grid-row: 1 / span 2; align-self: start; margin-top: 2px; }
+/* Two game links side by side (Comebacks: the comeback and the one that got away). */
+.pv-links { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+
+/* Endings: a ring of how the chosen result's games ended (board-viz.js pie), its legend in the panel (story.js endingsLegend). */
+.pv-layer > .pv-pie-ring { inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pv-pie-track { fill: none; stroke: color-mix(in srgb, var(--ink) 7%, transparent); stroke-width: 11; }
+/* The slices' sizes turn frame by frame in board-viz.js (pie), all together, so only the colour and the hover ease here. */
+.pv-pie-slice { fill: none; stroke-width: 11; pointer-events: stroke; transition: stroke .5s ease, stroke-width .2s ease; }
+.pv-pie-slice:hover { stroke-width: 12.5; }
+.pv-layer[data-motion="off"] .pv-pie-slice { transition: none; }
+.pv-pie-center { left: 50%; top: 50%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; animation: pv-fade .5s ease var(--d, 0ms) both; }
+.pv-pie-center strong { font-size: clamp(30px, 3.6vw, calc(60px * var(--pv-s, 1))); font-weight: 850; letter-spacing: -.035em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pv-pie-center span { font-size: clamp(10.5px, .95vw, calc(14px * var(--pv-s, 1))); font-weight: 750; letter-spacing: 1.4px; text-transform: uppercase; color: var(--ink-2); }
+.pv-outside > .pv-pie-label { display: flex; flex-direction: column; gap: 2px; line-height: 1.05; white-space: nowrap; pointer-events: auto; animation: pv-fade .45s ease var(--d, 0ms) both; }
+.pv-pie-label b { font-size: clamp(15px, 1.55vw, calc(24px * var(--pv-s, 1))); font-weight: 850; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pv-pie-label small { font-size: clamp(10px, .9vw, calc(13px * var(--pv-s, 1))); font-weight: 700; letter-spacing: .3px; color: var(--ink-2); }
+.pv-pie-label.is-right { align-items: flex-start; translate: 0 -50%; }
+.pv-pie-label.is-left { align-items: flex-end; translate: -100% -50%; }
+.pv-pie-label.is-mid { align-items: center; translate: -50% -50%; }
+.pv-endings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pv-endings li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: 12px; padding: 10px 2px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); font-size: 14px;
+  animation: pv-rise-in .4s cubic-bezier(.2,.8,.2,1) calc(var(--i, 0) * 45ms) both; }
+.pv-endings li:last-child { border-bottom: 0; }
+.pv-endings-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 22%, transparent); }
+.pv-endings-name { font-weight: 650; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-endings-count { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pv-endings-share { min-width: 3em; text-align: right; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* Laptops and scaled displays: the chapter is fitted to the panel (workspace fitSlide)
+   rather than scrolled, and a short panel tightens its header and chapter buttons. */
+.profile-slide-host.profile-slide-fit { overflow-y: hidden; }
+.profile-shell.profile-short[data-design="story"] .profile-head { padding: 8px 16px 4px; }
+.profile-shell.profile-short .pv-story-host { padding: 6px 22px 8px !important; }
+.profile-shell.profile-short .profile-nav.pv-story-nav { padding: 6px 14px 10px; }
+.profile-shell.profile-short .pv-story-nav > :is(.pv-next, .pv-prev) { min-height: 40px; padding-block: 5px; }
+/* The hero figure follows the window width (vw); a short panel caps it and
+   tightens the chapter's rows, so less of the chapter needs fitting. */
+.profile-shell.profile-short[data-design="story"] .pv-story { gap: 9px; padding-block: 2px 4px; }
+.profile-shell.profile-short[data-design="story"] .pv-story-hero:not(.is-text) .pv-story-figure { font-size: clamp(46px, 5vw, 80px); }
+.profile-shell.profile-short[data-design="story"] .pv-story-hero.is-text .pv-story-figure { font-size: clamp(26px, 2.6vw, 44px); }
+.profile-shell.profile-short[data-design="story"] .pv-story-hero { gap: 4px; }
+.profile-shell.profile-short[data-design="story"] .pv-fact { padding: 6px 0; }
+.profile-shell.profile-short .pv-wdl { height: 48px; }
+/* The shortest boards (a 1080p laptop at 150% with the bookmarks bar). */
+.profile-shell.profile-tiny[data-design="story"] .profile-head { padding: 5px 14px 2px; }
+.profile-shell.profile-tiny .pv-story-host { padding: 4px 20px 6px !important; }
+.profile-shell.profile-tiny[data-design="story"] .pv-story { gap: 7px; }
+.profile-shell.profile-tiny[data-design="story"] .pv-story-hero:not(.is-text) .pv-story-figure { font-size: clamp(40px, 4.2vw, 64px); }
+.profile-shell.profile-tiny[data-design="story"] .pv-fact { padding: 4px 0; }
+.profile-shell.profile-tiny .pv-wdl { height: 42px; }
+.profile-shell.profile-tiny .profile-nav.pv-story-nav { padding: 4px 12px 8px; }
+.profile-shell.profile-tiny .pv-story-nav > :is(.pv-next, .pv-prev) { min-height: 36px; padding-block: 3px; }
+/* The last chapter: in a fitted panel the mini-me gives way first (he draws to any
+   height), so the note and the buttons keep their size instead of the chapter
+   zooming out. Short panels also close up the spacing around them. */
+.profile-slide-fit .profile-share .profile-minime { min-height: 120px; }
+.profile-shell.profile-short .pv-share-results { padding-top: 8px; }
+.profile-shell.profile-short .pv-share-results > .profile-share-results { min-height: 42px; padding-block: 9px; }
+.profile-shell.profile-short .pv-share-results + .profile-share:has(> .profile-dev:first-child) { margin-top: 12px; padding-top: 18px; }
+.profile-shell.profile-short .profile-dev + .profile-chooser-row { padding-top: 12px; }
+.profile-shell.profile-tiny .profile-slide-fit .profile-share .profile-minime { min-height: 96px; }
+.profile-shell.profile-tiny .pv-share-results { padding-top: 4px; }
+.profile-shell.profile-tiny .pv-share-results > .profile-share-results { min-height: 38px; padding-block: 7px; font-size: 15px; }
+.profile-shell.profile-tiny .pv-share-results + .profile-share:has(> .profile-dev:first-child) { margin-top: 8px; padding-top: 10px; }
+.profile-shell.profile-tiny .profile-type-screen { font-size: 14px; }
+.profile-shell.profile-tiny .profile-dev + .profile-chooser-row { padding-top: 8px; }
+.profile-shell.profile-tiny .pv-story .profile-share .profile-chooser-row .profile-button { min-height: 34px; }

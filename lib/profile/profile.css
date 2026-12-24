@@ -1,0 +1,484 @@
+/* Player profile — the panel column becomes one slide deck; the board becomes the picture. */
+.stage.profile-active > .mod:not([data-mod="board"]), .profile-active > .side .mod, .profile-active .mod[data-mod="evalbar"] { visibility: hidden; }
+.profile-active #playerTop, .profile-active #playerBot { visibility: hidden; }
+.has-profile .library-rail { visibility: hidden; }
+/* Hidden review chrome never transitions: a `transition: all` (the move buttons, the move list) would
+   otherwise hold `visibility: visible` a beat after the fade-out ends, flashing back at full opacity. */
+.stage.profile-active .mod:not([data-mod="board"]) *, .profile-active :is(#playerTop, #playerBot) *, .has-profile .library-rail * { transition: none !important; }
+html:has(body.has-profile), body.has-profile { overflow: hidden; }
+.has-profile .topbar [data-game-action] { opacity: .35; pointer-events: none; }
+
+.profile-shell {
+  position: fixed; z-index: 55; display: flex; flex-direction: column; box-sizing: border-box; min-width: 0;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 18px 50px color-mix(in oklab, #000 28%, transparent); overflow: hidden;
+}
+/* Entry and exit are driven from script (transition.js) so they can be reversed mid-flight. */
+.profile-shell[data-motion="off"], .profile-shell[data-motion="off"] *, .profile-board-caption[data-motion="off"] { animation: none !important; transition: none !important; }
+.profile-shell[inert] { pointer-events: none; }
+.profile-shell [hidden], .profile-board-caption [hidden] { display: none !important; }
+.profile-shell:focus { outline: none; }
+.profile-shell :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.profile-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); background: color-mix(in oklab, var(--accent) 5%, var(--panel)); }
+.profile-head[hidden] { display: none; }
+.profile-head-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.profile-head-main strong { font-size: 14px; }
+.profile-head-main { gap: 3px; }
+.profile-head-title { font-size: 15px; font-weight: 750; letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-head-meta { font-size: 12px; color: var(--ink-2); }
+.profile-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.profile-button.ghost { background: transparent; }
+.profile-button.ghost:hover { background: var(--panel-2); }
+.profile-edit { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; min-height: 34px; font-size: 12.5px; }
+.profile-button-icon { display: grid; place-items: center; width: 14px; height: 14px; color: var(--ink-2); }
+.profile-button-icon svg { width: 14px; height: 14px; }
+.profile-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.profile-eyebrow { display: block; color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; }
+.profile-select, .profile-input { font: inherit; font-size: 12.5px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-height: 32px; max-width: 170px; }
+.profile-input { max-width: none; flex: 1; min-width: 160px; }
+.profile-input.invalid { border-color: var(--q-blunder); }
+.profile-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.profile-seg button { font: inherit; font-size: 12px; font-weight: 650; padding: 6px 10px; min-height: 32px; border: 0; border-left: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2); cursor: pointer; }
+.profile-seg button:first-child { border-left: 0; }
+.profile-seg button.on { background: color-mix(in oklab, var(--accent) 18%, var(--panel-2)); color: var(--ink); }
+.profile-button { font: inherit; font-size: 13px; font-weight: 650; padding: 9px 14px; min-height: 36px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--ink); cursor: pointer; transition: background .15s, border-color .15s; }
+.profile-button:hover { border-color: var(--accent); background: var(--panel-3); }
+.profile-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.profile-button.primary:hover { background: var(--accent-strong); }
+.profile-icon-button { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--ink-2); cursor: pointer; flex: none; }
+.profile-icon-button:hover { color: var(--ink); border-color: var(--accent); }
+.profile-icon-button svg { width: 16px; height: 16px; }
+
+.profile-status { display: flex; flex-direction: column; gap: 4px; padding: 8px 16px 0; font-size: 12px; color: var(--ink-2); }
+.profile-status-bar { height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
+.profile-status-bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width .3s ease; }
+.profile-status.indeterminate .profile-status-bar i { width: 35%; animation: profile-indeterminate 1.3s ease-in-out infinite; }
+@keyframes profile-indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+
+.profile-slide-host { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 18px 20px 12px; }
+.profile-slide { display: flex; flex-direction: column; gap: 12px; animation: profile-slide-in .28s cubic-bezier(.2,.8,.2,1) both; }
+.profile-slide[data-direction="prev"] { animation-name: profile-slide-in-back; }
+.profile-slide[data-animate="off"] { animation: none; }
+.profile-section-title { margin: 0 0 2px; font-size: clamp(28px, 3.2vw, 44px); line-height: 1.05; font-weight: 850; letter-spacing: -1px; text-wrap: balance; }
+.profile-section-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.profile-slide[data-slide="rating"] .profile-section-title { font-size: clamp(28px, 2.6vw, 36px); }
+.profile-slide[data-slide="rating"] .profile-stat { padding: 8px 10px; }
+.profile-slide[data-slide="rating"] .profile-stat-value { font-size: 20px; }
+.profile-slide[data-slide="rival"] .profile-stat-value { font-size: 16px; line-height: 1.5; }
+@keyframes profile-slide-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes profile-slide-in-back { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+.profile-title { margin: 0; font-size: clamp(23px, 2.4vw, 32px); line-height: 1.12; letter-spacing: -.6px; font-weight: 800; overflow-wrap: anywhere; display: flex; align-items: center; gap: 10px; }
+.profile-title img { width: 28px; height: 20px; border-radius: 3px; }
+.profile-lead { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink-2); }
+.profile-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.profile-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); min-width: 0; }
+.profile-stat-value { font-size: 22px; font-weight: 800; letter-spacing: -.4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.profile-stat-label { font-size: 11px; color: var(--ink-2); font-weight: 650; letter-spacing: .3px; text-transform: uppercase; }
+.profile-stat-sub { font-size: 12px; color: var(--ink-2); }
+.profile-stat.tone-good .profile-stat-value { color: var(--q-best); }
+.profile-stat.tone-gentle .profile-stat-value { color: var(--q-inacc); }
+.profile-bullets { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.profile-bullets li::marker { color: var(--accent); }
+.profile-muted { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+.profile-muted a { color: var(--accent); }
+.profile-engine-line { margin: 0; font-size: 13px; color: var(--ink-2); }
+.profile-evidence { align-self: flex-start; font-size: 13px; font-weight: 650; color: var(--accent); text-decoration: none; padding: 6px 0; }
+.profile-evidence:hover { text-decoration: underline; }
+.profile-evidence, button.pv-link { background: none; border: 0; padding: 6px 0; text-align: left; cursor: pointer; font-family: inherit; }
+
+.profile-game-chrome { position: fixed; z-index: 54; pointer-events: none; color: var(--ink); }
+.profile-game-player { position: absolute; left: 0; right: 0; }
+/* Same size as the review's own name strips, which the review always leaves room for. */
+.profile-game-player .player-strip { height: var(--strip-h, 48px); padding: 4px 0; gap: 8px; box-sizing: border-box; min-width: 0; }
+.profile-game-player .avatar { width: calc(34px * var(--pv-s, 1)); height: calc(34px * var(--pv-s, 1)); border-radius: calc(8px * var(--pv-s, 1)); }
+/* A long name (or a full capture tray) ends in an ellipsis short of the move controls, never under them. */
+.profile-game-player .player-strip .name { display: block; font-size: calc(14px * var(--pv-s, 1)); overflow: hidden; text-overflow: ellipsis; }
+.profile-game-player .player-strip .who { flex: 1 1 auto; overflow-x: clip; }
+.profile-game-player-bottom { padding-right: calc(var(--dock-w, 0px) + 10px); }
+.profile-game-dock { position: absolute; top: 100%; right: 0; height: var(--strip-h, 48px); display: flex; align-items: center; gap: calc(10px * var(--pv-s, 1)); pointer-events: auto; }
+.profile-game-center { position: absolute; top: 100%; left: 50%; translate: -50% 0; height: var(--strip-h, 48px); display: flex; align-items: center; pointer-events: auto; }
+.profile-game-center:empty { display: none; }
+/* On 1440p and 4K what sits in the strip grows with the review, as the caption under the board does. */
+.profile-game-center > *, .profile-game-dock > * { zoom: var(--pv-s, 1); }
+.profile-game-player-top { bottom: 100%; }
+.profile-game-player-bottom { top: 100%; }
+/* The rail ends at the board's left edge and clips there: the bar slides out from under the board. */
+.profile-game-rail { position: absolute; right: 100%; top: 0; height: 100%; overflow: hidden; visibility: hidden; }
+.profile-game-rail.is-shown { visibility: visible; }
+.profile-game-chrome .profile-game-eval { position: absolute; left: 0; top: 0; height: 100%; min-height: 0; }
+.profile-game-chrome[data-motion="off"], .profile-game-chrome[data-motion="off"] * { animation: none !important; transition: none !important; }
+
+.profile-rating-modes { max-width: 100%; flex-wrap: wrap; margin-left: auto; }
+.profile-series-wrap { display: flex; flex-direction: column; gap: 6px; padding: 12px 10px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.profile-series { width: 100%; height: auto; aspect-ratio: 480 / 178; display: block; overflow: visible; touch-action: pan-y; }
+.profile-series-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 5; }
+.profile-series-label { fill: var(--ink-2); font-size: 10px; font-family: inherit; }
+.profile-series-area { fill: var(--accent); opacity: .1; }
+.profile-series-guide { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 4; pointer-events: none; }
+.profile-series-point { fill: var(--accent); stroke: var(--panel); stroke-width: 2; pointer-events: none; }
+.profile-series-detail { min-height: 1.5em; color: var(--ink-2); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+.profile-series-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.profile-series-line.series-0, .profile-series-legend .series-0 { stroke: var(--accent); color: var(--accent); }
+.profile-series-line.series-1, .profile-series-legend .series-1 { stroke: var(--q-great); color: var(--q-great); }
+.profile-series-line.series-2, .profile-series-legend .series-2 { stroke: var(--q-inacc); color: var(--q-inacc); }
+.profile-series-legend { display: flex; gap: 12px; font-size: 11px; font-weight: 700; text-transform: capitalize; }
+.profile-series-legend .profile-muted { margin-left: auto; font-weight: 500; text-transform: none; }
+
+.profile-openings { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.profile-openings-head { display: block; font-size: 11px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; color: var(--ink-2); margin-bottom: 6px; }
+.profile-opening { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 6px 0 8px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.profile-opening-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-opening-meta { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.profile-opening-bar { position: absolute; left: 0; bottom: -1px; height: 2px; width: var(--win, 0%); background: var(--accent); border-radius: 1px; }
+.profile-twin { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.profile-twin-era { font-weight: 700; color: var(--ink); }
+
+.profile-engine { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px dashed color-mix(in oklab, var(--accent) 55%, var(--line)); border-radius: 12px; background: color-mix(in oklab, var(--accent) 5%, var(--panel-2)); }
+.profile-engine:empty { display: none; }
+.profile-engine-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.profile-engine-progress { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+/* The accuracy check, chosen and started in the accuracy over time chapter. */
+.profile-engine-head { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--ink); }
+.profile-engine-note { font-size: 12px; color: var(--ink-2); line-height: 1.4; font-weight: 400; }
+/* Each choice on one line: its name on the left, its options on the right. */
+.profile-engine-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.profile-engine-field .profile-seg { flex-wrap: wrap; }
+/* Start button on the left, the estimate set against it on the right, under a hairline. */
+.profile-engine-go { justify-content: space-between; gap: 8px 14px; padding-top: 10px; border-top: 1px solid color-mix(in oklab, var(--accent) 18%, var(--line)); }
+.profile-engine-estimate { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; font-size: 12.5px; color: var(--ink-2); line-height: 1.3; }
+.profile-engine-estimate.is-note { flex: 1 1 180px; align-items: flex-start; text-align: left; line-height: 1.4; }
+.profile-engine-estimate-label { font-size: 10.5px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; }
+.profile-engine-estimate-value { white-space: nowrap; }
+.profile-engine-estimate .profile-engine-time { padding: 0; background: none; box-shadow: none; font-size: 15px; }
+/* The estimated (or remaining) time is what the choices change: it reads as a tinted chip. */
+.profile-engine-time { display: inline-block; padding: 1px 8px; border-radius: 999px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--pv-tint, var(--accent));
+  background: color-mix(in oklab, var(--pv-tint, var(--accent)) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--pv-tint, var(--accent)) 34%, transparent); }
+.profile-engine .profile-button[disabled] { opacity: .5; cursor: default; }
+.profile-share { display: flex; flex-direction: column; gap: 10px; }
+/* The developer's note, in the portfolio's IBM Plex Mono (an ASCII subset; licence in fonts/). */
+@font-face { font-family: "Dev Plex Mono"; src: url("../../fonts/ibmplexmono.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+/* The note is typed above the mini-me, who stands centred on the full width with room to turn; the buttons sit under him. */
+/* Both may shrink below the canvas's own size, so the figure gives way to the heading and the buttons never spill out of the panel. */
+.profile-share:has(.profile-dev) { flex: 1 1 auto; min-height: 0; }
+/* Share your results is a filled button, the same as Share with a friend under the figure. */
+.profile-share-results { margin-left: auto; padding-inline: 10px; }
+/* A line under Share your results sets the note and the figure apart, as the line over the buttons does below them;
+   the note starts well clear of it. The shared web page has no such button, so no line either. */
+.profile-share:has(> .profile-dev:first-child) { margin-top: 3px; padding-top: 36px; }
+.pv-share-results + .profile-share:has(> .profile-dev:first-child) { margin-top: 18px; border-top: 1px solid var(--line); }
+.profile-dev { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.profile-dev + .profile-chooser-row { justify-content: center; padding-top: 18px; border-top: 1px solid var(--line); }
+.profile-type { align-self: stretch; font-family: "Dev Plex Mono", "IBM Plex Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; text-align: center; }
+/* Reserve space for the tallest paragraph at the current width so the figure stays still as the note changes. */
+.profile-type-screen { min-height: calc(3 * 1.55em); display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; font-size: 15.5px; line-height: 1.55; color: var(--ink-2); text-wrap: balance; }
+.profile-type-screen > * { grid-area: 1 / 1; white-space: pre-wrap; }
+.profile-type-measure { visibility: hidden; }
+.profile-type.is-still .profile-type-measure { display: none; }
+/* Every letter keeps its inline box while typing and erasing, so balanced wrapping stays fixed. */
+.profile-type-char { position: relative; visibility: hidden; }
+.profile-type-char.is-visible { visibility: visible; }
+/* The cursor sits over the next letter and takes no space in the line. */
+/* Keep every cursor box present: inserting one only at the active letter also changes balanced wrapping. */
+.profile-type-char::after { content: ""; position: absolute; visibility: hidden; left: 1px; top: 0; width: .58em; height: 1.15em; background: #bbbcb4; }
+.profile-type-char.is-caret::after { visibility: visible; animation: profile-caret 1.05s steps(1) infinite; }
+.profile-type-char.is-caret-end::after { left: 100%; }
+/* That pale grey would vanish on a light panel: there the cursor takes the text's colour. */
+[data-theme="light"] .profile-type-char.is-caret::after { background: var(--ink-2); }
+.profile-type.is-typing .profile-type-char.is-caret::after { animation: none; }
+.profile-type-all { display: flex; flex-direction: column; gap: 6px; }
+@keyframes profile-caret { 50% { opacity: 0; } }
+.profile-type-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* He takes the height left in the panel (never less than 190px); the canvas's own pixel size must not feed back into it. */
+.profile-minime { display: block; width: 100%; flex: 1 1 0; min-height: 190px; max-height: 340px; color: var(--ink); cursor: grab; touch-action: none; border-radius: 10px; outline-offset: 2px; }
+.profile-minime:active { cursor: grabbing; }
+.profile-minime:focus-visible { outline: 2px solid var(--accent); }
+.profile-share a.profile-button { display: inline-flex; align-items: center; text-decoration: none; }
+/* Slimmer sides so Share and both review buttons fit one row on a laptop panel. */
+.profile-share .profile-chooser-row .profile-button { padding-inline: 10px; }
+/* In the Story panel they grow with its width: as they are on a narrow panel (a ~430px row), up to 15px type and
+   44px tall on a wide one (~550px), still on one row. */
+.pv-story .profile-share .profile-chooser-row { gap: clamp(8px, 1.7cqi + .5px, 10px); }
+.pv-story .profile-share .profile-chooser-row .profile-button { font-size: clamp(13px, 1.72cqi + 5.4px, 15px); min-height: clamp(36px, 6.9cqi + 5.5px, 44px); padding-inline: clamp(10px, 5.2cqi - 13px, 16px); border-radius: 10px; }
+.profile-chooser-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.profile-empty { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; justify-content: center; min-height: 100%; padding: 8px 4px; }
+.profile-empty h2 { margin: 0; font-size: 24px; letter-spacing: -.5px; }
+.profile-empty p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+.profile-spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: profile-spin .9s linear infinite; }
+@keyframes profile-spin { to { transform: rotate(360deg); } }
+
+.profile-nav { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel); }
+.profile-nav-button { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--panel-2); color: var(--ink); cursor: pointer; flex: none; transition: background .15s, border-color .15s; }
+.profile-nav-button:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 15%, var(--panel-2)); }
+.profile-nav-button:disabled { opacity: .35; cursor: default; }
+.profile-nav-button svg { width: 16px; height: 16px; }
+.profile-dots { flex: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.profile-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--line); cursor: pointer; transition: transform .15s, background .15s; }
+.profile-dot:hover { transform: scale(1.3); background: var(--ink-2); }
+.profile-dot.on { background: var(--accent); transform: scale(1.35); }
+.profile-counter { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+
+/* Board */
+.profile-board-caption { position: fixed; z-index: 54; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); text-align: center; padding: 4px 6px; }
+.profile-caption-move { font-weight: 700; color: var(--ink); }
+.profile-caption-button { font: inherit; font-size: 11px; font-weight: 700; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--ink); cursor: pointer; }
+.profile-caption-button:hover { border-color: var(--accent); }
+.profile-board .sq { position: relative; }
+.profile-board .sq .profile-piece { position: absolute; inset: 3%; width: 94%; height: 94%; object-fit: contain; z-index: 2; pointer-events: none; }
+.profile-board .sq.profile-moving { z-index: 6; }
+.profile-drag-piece .profile-piece { width: 94%; height: 94%; object-fit: contain; }
+.profile-board .sq.profile-hl::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--sq-light-hl) 55%, transparent); z-index: 1; }
+.profile-board .sq.profile-mate::after { content: ""; position: absolute; inset: 8%; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--q-blunder) 70%, transparent), transparent 70%); z-index: 1; }
+.profile-board .sq.profile-heat::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: calc(var(--heat, 0) * .9); z-index: 1; transition: opacity .5s ease; }
+.profile-board .sq.profile-fill::before { content: ""; position: absolute; inset: 10%; border-radius: 22%; background: var(--fill-color, var(--accent)); opacity: .85; z-index: 1; animation: profile-pop .32s cubic-bezier(.2,.8,.2,1) both; }
+@property --fill-win { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
+@property --fill-draw { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
+.profile-board .sq.profile-fill-updating { transition: --fill-win .55s cubic-bezier(.2,.8,.2,1), --fill-draw .55s cubic-bezier(.2,.8,.2,1); }
+.profile-board .sq.profile-fill-updating::before { animation: none; }
+.profile-board .sq.profile-dim::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 45%, transparent); z-index: 1; }
+.profile-board .sq.profile-split-l::before, .profile-board .sq.profile-split-r::before { content: ""; position: absolute; inset: 0; z-index: 1; opacity: .55; }
+.profile-board .sq.profile-split-l::before { background: var(--q-great); }
+.profile-board .sq.profile-split-r::before { background: var(--accent); }
+@keyframes profile-pop { from { transform: scale(.3); opacity: 0; } to { transform: none; opacity: .85; } }
+.profile-board .profile-label { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: clamp(9px, 1.1vw, calc(13px * var(--pv-s, 1))); font-weight: 800; color: var(--ink); text-shadow: 0 0 4px var(--bg), 0 0 8px var(--bg); pointer-events: none; }
+.profile-board .profile-label-left { left: 6%; transform: translate(0, -50%); }
+.profile-board-overlay { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-columns: 1fr 1fr; place-items: center; pointer-events: none; }
+.profile-split-box { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 14px; border-radius: 14px; background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--line); box-shadow: 0 6px 20px #0004; }
+.profile-split-box strong { font-size: clamp(22px, 3vw, calc(40px * var(--pv-s, 1))); font-weight: 800; letter-spacing: -.6px; }
+.profile-split-box span { font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--ink-2); }
+.profile-board { position: relative; overflow: hidden; }
+.profile-game-controls { position: relative; pointer-events: auto; }
+.profile-game-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.profile-move-hint { font-size: 11px; }
+.profile-board-surface { position: fixed; z-index: 54; }
+.profile-board-surface .board { width: 100%; height: 100%; }
+.profile-stacked .profile-head, .profile-stacked .profile-nav { flex-shrink: 0; }
+
+.profile-stacked .profile-slide-host { padding: 14px 16px 10px; }
+@media (max-width: 760px) {
+  .profile-head { flex-wrap: wrap; }
+  .profile-title { font-size: 24px; }
+  .profile-stat-value { font-size: 19px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-shell, .profile-shell *, .profile-board-caption, .profile-board .sq::before { animation: none !important; transition: none !important; }
+}
+
+/* Setup — whose games, which site, how far back */
+.profile-slide-host:has(> .profile-setup) { padding: 28px; scrollbar-gutter: stable both-edges; container: profile-setup / size; }
+.profile-setup { display: flex; flex-direction: column; justify-content: center; gap: 28px; width: 100%; max-width: 560px; min-height: calc(100% - 80px); margin-inline: auto; box-sizing: border-box; animation: profile-fade .36s ease-out both; }
+.profile-setup-intro { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.profile-setup-mark { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 8px; border: 1px solid color-mix(in oklab, var(--accent) 65%, var(--line)); border-radius: 50%;
+  background: var(--accent); color: var(--accent-ink); box-shadow: 0 6px 18px color-mix(in oklab, #000 10%, transparent); }
+.profile-setup-mark svg { display: block; width: 28px; height: 28px; }
+/* A lifted surface: lit along its top edge, a faint green glow in the corner the eye starts
+   from, and a soft layered shadow underneath. The tracks and fields inside sit lower than it. */
+.profile-setup-card { --setup-gap: 22px; position: relative; display: flex; flex-direction: column; gap: var(--setup-gap); padding: 26px; min-width: 0;
+  border: 1px solid color-mix(in oklab, var(--line) 85%, var(--ink) 5%); border-radius: 18px;
+  background: radial-gradient(120% 70% at 0% 0%, color-mix(in oklab, var(--accent) 8%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in oklab, var(--panel-3) 65%, var(--panel-2)), var(--panel) 85%);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 7%, transparent), 0 1px 2px color-mix(in oklab, #000 24%, transparent),
+    0 22px 48px -20px color-mix(in oklab, #000 60%, transparent); }
+.profile-setup-card::before { content: ''; position: absolute; top: -1px; left: 18%; right: 18%; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--accent) 70%, transparent), transparent); }
+[data-theme="light"] .profile-setup-card .profile-seg-pill { background: linear-gradient(115deg, color-mix(in oklab, var(--accent) 20%, var(--panel)), color-mix(in oklab, var(--accent) 11%, var(--panel)));
+  box-shadow: inset 0 1px 0 #fff, 0 1px 3px color-mix(in oklab, #000 12%, transparent); }
+/* The fill stays the same whether or not the field is focused; only the outline changes. */
+.profile-setup-card .profile-input { background-color: color-mix(in oklab, var(--bg) 60%, var(--panel)); }
+.profile-setup-card .profile-input:not(:focus):not(.invalid) { border-color: var(--line-soft); box-shadow: inset 0 1px 2px color-mix(in oklab, #000 22%, transparent); }
+[data-theme="light"] .profile-setup-card { border-color: var(--line);
+  background: radial-gradient(120% 70% at 0% 0%, color-mix(in oklab, var(--accent) 6%, transparent), transparent 60%), linear-gradient(180deg, var(--panel), var(--panel-2));
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px color-mix(in oklab, #000 6%, transparent), 0 22px 48px -22px color-mix(in oklab, #3a3520 30%, transparent); }
+.profile-setup-card .profile-build { width: 100%; justify-content: center; min-height: 48px; }
+.profile-stacked .profile-slide-host:has(> .profile-setup) { padding: 18px 12px; }
+.profile-stacked .profile-setup { gap: 20px; }
+.profile-stacked .profile-setup-card { --setup-gap: 18px; padding: 18px 14px; border-radius: 14px; }
+@container profile-setup (max-height: 620px) {
+  .profile-setup { gap: 20px; }
+  .profile-setup-mark { width: 32px; height: 32px; margin-bottom: 2px; }
+  .profile-setup-mark svg { width: 23px; height: 23px; }
+  .profile-setup-card { --setup-gap: 18px; padding: 20px; }
+}
+@container profile-setup (max-height: 400px) {
+  .profile-setup { gap: 18px; }
+  .profile-setup-mark { display: none; }
+}
+@container profile-setup (max-width: 359px) {
+  .profile-setup-card [aria-label="Period"] { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* One username box, or Chess.com and Lichess side by side in one row. */
+.profile-account-fields { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
+/* A box opening or folding shut as the site changes: clipped to its width, one line tall. */
+.profile-account-field:is(.is-growing, .is-leaving) { overflow: hidden; }
+.profile-account-field:is(.is-growing, .is-leaving) .profile-setup-error { white-space: nowrap; }
+.profile-account-field.is-leaving { position: absolute; pointer-events: none; }
+.profile-account-fields[data-both] { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
+.profile-account-field .profile-field-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile-input-wrap { position: relative; display: flex; min-width: 0; }
+.profile-input-wrap .profile-input { min-width: 0; width: 100%; box-sizing: border-box; }
+.profile-suggest { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; max-height: 220px; overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px color-mix(in oklab, #000 28%, transparent); animation: profile-suggest-in .14s ease-out; }
+.profile-suggest[hidden] { display: none; }
+.profile-suggest-option { padding: 8px 10px; border-radius: 7px; font-size: 13.5px; color: var(--ink); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile-suggest-option:hover, .profile-suggest-option.on { background: color-mix(in oklab, var(--accent) 16%, transparent); }
+@keyframes profile-suggest-in { from { opacity: 0; transform: translateY(-3px); } }
+.profile-custom-period { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-2); }
+.profile-custom-period .profile-input { min-width: 0; width: 100%; box-sizing: border-box; }
+[data-theme="dark"] .profile-custom-period .profile-input { color-scheme: dark; }
+.profile-setup-title { margin: 0; font-size: clamp(26px, 2.1vw, 34px); line-height: 1.1; letter-spacing: -.7px; font-weight: 800; text-wrap: balance; }
+.profile-setup .profile-lead { font-size: 14px; }
+.profile-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.profile-field-label { font-size: 11px; font-weight: 800; letter-spacing: .9px; text-transform: uppercase; color: var(--ink-2); }
+.profile-seg-lg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; border-radius: 11px; padding: 3px; gap: 3px; background: var(--panel-2); }
+.profile-seg-lg button { border: 0; border-radius: 8px; min-height: 36px; padding: 6px 10px; font-size: 12.5px; background: transparent; color: var(--ink-2); transition: background .18s, color .18s, box-shadow .18s; }
+.profile-seg-lg button:hover:not(.on) { color: var(--ink); background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.profile-seg-lg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 0 color-mix(in oklab, #fff 6%, transparent) inset, 0 2px 8px color-mix(in oklab, #000 22%, transparent), 0 0 0 1px color-mix(in oklab, var(--accent) 45%, var(--line)); }
+/* The setup choices share Learn's liquid pill, which flows from one pick to the next. */
+.profile-seg-glide { position: relative; isolation: isolate; }
+.profile-seg-glide > button { position: relative; z-index: 1; }
+.profile-seg-glide > button.on { color: var(--accent); }
+.profile-seg-glide[data-ready="true"] > button.on { background: transparent; box-shadow: none; }
+.profile-seg-pill { position: absolute; z-index: 0; pointer-events: none; visibility: hidden; border-radius: 8px;
+  background: radial-gradient(ellipse at 24% 0%, #ffffff0d, transparent 65%), linear-gradient(115deg, color-mix(in oklab, var(--accent) 22%, var(--panel)), color-mix(in oklab, var(--accent) 12%, var(--panel)));
+  box-shadow: inset 0 1px 0 #ffffff12, inset 0 -1px 0 #00000014; }
+/* The option tracks sit a shade deeper than the card, as if pressed into it. */
+.profile-setup-card .profile-seg-lg { border-color: var(--line-soft); background: color-mix(in oklab, var(--bg) 78%, var(--panel));
+  box-shadow: inset 0 1px 3px color-mix(in oklab, #000 28%, transparent), 0 1px 0 color-mix(in oklab, #fff 4%, transparent); }
+.profile-seg-glide[data-ready="true"] > .profile-seg-pill { visibility: visible; }
+.profile-setup .profile-input { max-width: none; min-height: 42px; padding: 9px 12px; font-size: 14px; border-radius: 10px; transition: border-color .15s, box-shadow .15s; }
+.profile-setup .profile-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent); }
+.profile-setup .profile-input.invalid { border-color: var(--q-blunder); box-shadow: 0 0 0 3px color-mix(in oklab, var(--q-blunder) 18%, transparent); }
+.profile-setup-error { margin: -6px 0 0; font-size: 12.5px; color: var(--q-blunder); }
+/* The red lines take no room of their own: each sits in the gap the card already leaves, centred in
+   it, so nothing in the setup moves when one shows. One line, cut short only past the row's width. */
+.profile-setup-card .profile-setup-error { --error-line: 14px; margin: 0; line-height: var(--error-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Under a username: below the whole row, so a long message can run under the other box. Lichess's
+   box is on the right when both show, so its message keeps to the right edge. */
+.profile-account-field .profile-setup-error { position: absolute; left: 0; right: 0; top: calc(100% + (var(--setup-gap) - var(--error-line)) / 2); }
+.profile-account-fields[data-both] > [data-site="lichess"] .profile-setup-error { text-align: right; }
+/* The dates' message, in the gap above Build profile: no height, and its own gap taken back. */
+.profile-setup-card > .profile-setup-error { position: relative; height: 0; min-height: 0; overflow: visible; margin-top: calc(-1 * var(--setup-gap));
+  top: calc((var(--setup-gap) - var(--error-line)) / 2); }
+.profile-setup-actions { display: flex; gap: 10px; align-items: center; }
+.profile-build { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 20px; font-size: 14px; border-radius: 11px; }
+.profile-button-arrow { display: inline-block; transition: transform .2s cubic-bezier(.16,1,.3,1); }
+.profile-build:hover .profile-button-arrow { transform: translateX(3px); }
+
+/* Loader — a knight's tour lights the board as games arrive */
+.profile-loader-wait { min-height: 100%; }
+.profile-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 100%; text-align: center; animation: profile-fade .4s ease-out both; }
+.profile-tour { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); width: min(232px, 62%); aspect-ratio: 1; border-radius: 12px; overflow: hidden; margin-bottom: 12px;
+  box-shadow: 0 0 0 1px var(--line), 0 14px 36px color-mix(in oklab, #000 26%, transparent); }
+.profile-tour-cell { display: block; transition: background-color .55s ease; }
+.profile-tour-cell.light { background: color-mix(in oklab, var(--sq-light) 30%, var(--panel-2)); }
+.profile-tour-cell.dark { background: color-mix(in oklab, var(--sq-dark) 34%, var(--panel-2)); }
+.profile-tour-cell.on.light { background: color-mix(in oklab, var(--accent) 42%, color-mix(in oklab, var(--sq-light) 30%, var(--panel-2))); }
+.profile-tour-cell.on.dark { background: color-mix(in oklab, var(--accent) 48%, color-mix(in oklab, var(--sq-dark) 34%, var(--panel-2))); }
+.profile-tour-knight { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; display: grid; place-items: center; z-index: 2; will-change: transform; }
+.profile-tour-knight .piece-img { width: 92%; height: 92%; position: static; filter: drop-shadow(0 3px 4px color-mix(in oklab, #000 45%, transparent)); }
+.profile-loader-tally { display: flex; align-items: baseline; gap: 8px; }
+.profile-loader-count { font-size: 34px; font-weight: 800; letter-spacing: -1px; line-height: 1; font-variant-numeric: tabular-nums; }
+.profile-loader-unit { font-size: 13px; font-weight: 650; color: var(--ink-2); }
+.profile-loader .profile-button.ghost { margin-top: 6px; font-size: 12px; min-height: 30px; padding: 5px 12px; color: var(--ink-2); }
+.profile-stacked .profile-loader { display: grid; grid-template-columns: clamp(64px, 22vw, 120px) minmax(0, 1fr); gap: 8px 16px; align-content: center; justify-items: center; }
+.profile-stacked .profile-tour { grid-column: 1; grid-row: 1 / span 2; width: 100%; margin: 0; }
+.profile-stacked .profile-loader > :not(.profile-tour) { grid-column: 2; }
+.profile-stacked .profile-loader-tally { flex-wrap: wrap; justify-content: center; gap: 4px; }
+.profile-stacked .profile-loader-unit { font-size: 12px; }
+@keyframes profile-fade { from { opacity: 0; } to { opacity: 1; } }
+
+
+/* Historical twin: pieces unfold into a sculpted face (portrait.js). Assemble
+   and Mosaic style their plates inline; the rules below dress Swarm. */
+.profile-board-overlay.profile-portrait { display: block; z-index: 5; transition: opacity .5s ease; }
+.profile-portrait > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.profile-portrait-plate { background: radial-gradient(ellipse at 50% 44%, #241c15 0%, #130f0c 60%, #0a0807 100%); box-shadow: inset 0 0 70px rgba(0, 0, 0, .65); opacity: var(--portrait-plate, 1); }
+.profile-portrait-glow { filter: blur(3px); opacity: calc(var(--portrait-glow, 1) * .42); }
+.profile-portrait.profile-portrait-leaving { opacity: 0; }
+.profile-board.profile-portrait-burst .sq .profile-piece { opacity: 0; transform: scale(.35) rotate(25deg); transition: opacity .8s ease, transform .9s cubic-bezier(.5, 0, .75, .3); }
+.profile-portrait-credit { font-size: 11px; opacity: .7; }
+.profile-portrait-credit a { color: inherit; }
+
+/* An empty nav (setup, loading) leaves no stray rule at the bottom of the panel. */
+.profile-nav:empty { display: none; }
+.profile-setup-actions { justify-content: space-between; flex-wrap: wrap; row-gap: 12px; }
+
+/* The whole game history, streamed onto the board during preparation. */
+.profile-game-map { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; cursor: pointer; outline: none; }
+.profile-game-map.is-static { cursor: default; }
+.profile-game-map canvas { display: block; width: 100%; height: 100%; }
+.profile-game-map:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+/* Film roll: one frame per game while the games are found. */
+.profile-reel { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.profile-reel > canvas { display: block; width: 100%; height: 100%; }
+.profile-reel-chrome { position: fixed; z-index: 54; pointer-events: none; color: var(--ink); }
+/* Sized with the review: --pv-s is how much larger than at 1080p it is drawn (workspace.js uiScale). */
+.profile-reel-player { position: absolute; left: 0; right: 0; height: calc(24px * var(--pv-s, 1)); display: flex; align-items: center; gap: calc(8px * var(--pv-s, 1)); font-size: calc(13px * var(--pv-s, 1)); white-space: nowrap; }
+.profile-reel-top { bottom: calc(100% + 2px); }
+.profile-reel-bottom { top: calc(100% + 2px); }
+.profile-reel-player strong { min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.profile-reel-rating { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.profile-reel-aside { display: flex; align-items: center; gap: calc(8px * var(--pv-s, 1)); margin-left: auto; font-size: calc(12px * var(--pv-s, 1)); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.profile-reel-result { font-weight: 700; color: var(--ink-2); }
+.profile-reel-result.w { color: var(--q-best); } .profile-reel-result.l { color: var(--q-miss); }
+.profile-reel-caption { display: grid; justify-items: center; gap: 2px; width: 100%; }
+.profile-reel-strip { display: block; width: 100%; height: 44px; }
+.profile-reel-count { color: var(--ink); font-weight: 650; }
+/* Film roll to mosaic: the board and caption glide to the mosaic's layout and its legend fades in. */
+.profile-layout-easing { transition: top .5s cubic-bezier(.2,.8,.2,1), left .5s cubic-bezier(.2,.8,.2,1), width .5s cubic-bezier(.2,.8,.2,1), height .5s cubic-bezier(.2,.8,.2,1); }
+.profile-layout-easing .profile-map-caption { animation: profile-legend-in .38s cubic-bezier(.2,.8,.2,1) .14s both; }
+@keyframes profile-legend-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.profile-map-caption { display: grid; justify-items: center; gap: 3px; width: 100%; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.profile-map-legend, .profile-map-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px; }
+.profile-map-summary { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.profile-map-key::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; background: var(--ink-2); }
+.profile-map-key.w::before { background: var(--q-best); } .profile-map-key.l::before { background: var(--q-miss); }
+.profile-map-detail { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.profile-map-actions a { font: inherit; text-decoration: none; }
+.profile-map-actions:empty { display: none; }
+
+/* Win/draw/loss squares leaving the board */
+.profile-fill-ghost { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.profile-fill-ghost span { position: absolute; box-sizing: border-box; padding: 10%; }
+.profile-fill-ghost span::before { content: ""; display: block; width: 100%; height: 100%; border-radius: 22%; background: var(--fill-color); }
+
+
+/* Mate in one: the missed mates as puzzles on the board (workspace.js showPuzzle, board.js play). */
+.profile-board-play .sq { cursor: pointer; touch-action: none; }
+.profile-board .sq.profile-sel::before, .profile-board .sq.profile-hint::before { content: ""; position: absolute; inset: 0; z-index: 1; background: rgba(255,230,88,.52); pointer-events: none; }
+.profile-board .sq.profile-target::after { content: ""; position: absolute; left: 39%; top: 39%; width: 22%; height: 22%; z-index: 3; border-radius: 50%; background: #0004; pointer-events: none; }
+.profile-board .sq.profile-puzzle-wrong::before, .profile-board .sq.profile-puzzle-correct::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.profile-board .sq.profile-puzzle-wrong::before { background: rgba(239,50,65,.22); }
+.profile-board .sq.profile-puzzle-correct::before { background: rgba(129,182,76,.3); }
+.profile-board .sq .puzzle-result-badge { pointer-events: none; }
+.profile-open-puzzle-game { align-self: flex-start; display: inline-flex; align-items: center; text-decoration: none; }
+.profile-open-puzzle-game[hidden] { display: none; }
+/* Mate-in-one controls under the player strips. */
+.profile-puzzle { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; width: 100%; }
+.profile-puzzle-count { font-size: 14px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: .3px; }
+.profile-puzzle-count.is-solved::after { content: " ✓"; color: var(--q-best); }
+.profile-puzzle-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.profile-puzzle-actions { display: inline-flex; gap: 8px; }
+.profile-puzzle-actions .puzzle-hint { min-height: 34px; padding: 6px 12px; cursor: pointer; }
+.profile-puzzle-actions .puzzle-hint:disabled { opacity: .4; cursor: default; }
+.profile-puzzle-button { display: inline-flex; align-items: center; gap: 7px; font: inherit; font-size: 13px; font-weight: 750; line-height: 1; padding: 8px 15px; border-radius: 999px; cursor: pointer;
+  color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, var(--panel)); border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent); transition: background .15s ease, border-color .15s ease, transform .12s ease, filter .15s ease; }
+.profile-puzzle-button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.profile-puzzle-button:active:not(:disabled) { transform: translateY(1px); }
+.profile-puzzle-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.profile-game-dock .profile-puzzle { width: auto; flex-wrap: nowrap; gap: 8px; }
+.profile-game-dock .profile-puzzle-count { white-space: nowrap; }
+.profile-game-dock .profile-puzzle-actions { gap: 5px; }
+.profile-game-dock .profile-puzzle-button { padding: 7px 10px; }
+.profile-puzzle-button:disabled { opacity: .4; cursor: default; }
+.profile-puzzle-button.is-next { color: #0b130e; background: var(--accent); border-color: transparent; box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--accent) 70%, transparent); }
+.profile-puzzle-button.is-next:hover { background: var(--accent); filter: brightness(1.08); }
+.profile-puzzle.is-tinted .profile-puzzle-button.is-next, .profile-puzzle.is-tinted .profile-puzzle-button.is-next:hover { background: oklch(.78 .15 var(--pv-hue)); box-shadow: 0 6px 18px -6px oklch(.6 .17 var(--pv-hue) / .8); }
+.profile-puzzle.is-tinted .profile-puzzle-button:hover:not(:disabled):not(.is-next) { background: oklch(.6 .12 var(--pv-hue) / .16); border-color: oklch(.75 .12 var(--pv-hue) / .6); }
+[data-theme="light"] .profile-puzzle.is-tinted .profile-puzzle-button.is-next { background: oklch(.62 .16 var(--pv-hue)); color: #fff; }
+.profile-puzzle-icon { display: inline-flex; }
+.profile-puzzle-icon.is-previous { transform: scaleX(-1); }
+.profile-puzzle-icon svg { width: 15px; height: 15px; }
+.profile-caption-button:disabled { opacity: .45; cursor: default; }
