@@ -63,8 +63,21 @@ ported/wired:
   conditional on an SF19 build (not rendered for the default Stockfish 18 NNUE) — verified by
   the 345-lookup parse check and firing whenever an SF19 build is selected.
 
-  **Remaining row batches (same playbook):** the Sound / Developer categories'
-  own strings (the picker, Review & Coach, Visual and Engine are done; their contents are not), the Engine `ENGINE_INFO` tooltips + `scoringNote()`, the badge-symbol emblem names and
+  **The Sound category is translated too (2026-12-24, slice 14):** a fourth `# Fork settings
+  slice: Sound category` adds 27 rows × 15 languages — the sections (General + the five
+  SOUND_EVENT labels Move / Capture / Check / Castle / **Brilliant move**, the last keeping the
+  English grade word), the labels (Sound effects / Master volume / Volume / Pitch), the reset
+  button, the two hint sentences (the brilliant cue hint uses the translated "Off"/"Incorrect"
+  so it matches the visible labels) and the five dynamic aria-labels ("Move sound" … — rendered
+  as `label + " sound"`; the DOM translator matches the rendered value) plus the shared effect
+  names "Sound 01"–"Sound 09". "Sound", "Speed" and "Off" already had rows and fire for free.
+  Deliberately NOT rows: "Lichess" (brand) and the 55 generated EVENT_SOUNDS sample names
+  ("01 · Firm Tap" … — effect names derived from the filenames; low value, huge effort).
+  Browser-proven: boot German → Sound sections German (incl. "Brilliant-Zug"), labels + reset
+  German, the "Move sound" aria-label translated.
+
+  **Remaining row batches (same playbook):** the Developer category's
+  own strings (the picker, Review & Coach, Visual, Engine and Sound are done; Developer is not), the Engine `ENGINE_INFO` tooltips + `scoringNote()`, the badge-symbol emblem names and
   font style words (picker-internal; global-row polysemy risk — check each word's other render
   contexts first; font NAMES are proper nouns, never rows), the dynamic aria-label composites
   ("Brilliant badge: …" — would need template machinery), the archive/blank-workspace strings,
@@ -72,10 +85,12 @@ ported/wired:
   language yet). Reusable pipeline: `tmp-ext-test/extract-settings-strings.mjs` (byte-exact
   source verification) → `build-settings-rows.mjs` (validated 16-column row build; fr/it/tr get
   the typographic apostrophe) → `check-new-rows.mjs` (600-lookup parse check). The Visual batch
-  adds `extract-visual-strings.mjs` / `build-visual-rows.mjs` / `check-visual-rows.mjs` and the
+  adds `extract-visual-strings.mjs` / `build-visual-rows.mjs` / `check-visual-rows.mjs`, the
   Engine batch `extract-engine-strings.mjs` / `build-engine-rows.mjs` / `check-engine-rows.mjs`
-  (same shape; the Engine builder also carries the English-leak refusal + a `\u`-escape-tolerant
-  byte check). Traps that still apply: move-grade names must
+  and the Sound batch `extract-sound-strings.mjs` / `build-sound-rows.mjs` / `check-sound-rows.mjs`
+  (same shape; the Engine + Sound builders carry the English-leak refusal, and the Sound
+  extractor special-cases the `label + " sound"` concatenations like the Visual CONCAT_ARIA).
+  Traps that still apply: move-grade names must
   NEVER become rows (test-locked); sources must byte-match the rendered text (em dash vs hyphen,
   `…` vs `...`, `’` vs `'`); rows are GLOBAL to the translated zone — a common word translates
   everywhere it renders, so verify each candidate's other contexts first.
