@@ -755,3 +755,69 @@ test('a saved review carries the compact preview summary', async (t) => {
   assert.deepEqual(record.buttonSummary.accuracy, { w: a.state.acc.w, b: a.state.acc.b });
   assert.equal(record.buttonSummary.counts.w.best >= 0, true, 'the classifier tally travels with the save');
 });
+
+// The card's copy is extension-owned text rendered in the page's isolated world, so it rides the
+// same label map as the injected button: the background sends the PREVIEW_LABELS that have rows,
+// and a language switch repaints the mounted card (the render guard keys on the label generation).
+test('the preview card follows the interface language, and back', async () => {
+  const { workspaceMessages } = await import('../lib/i18n/workspace-messages.js');
+  const { PREVIEW_LABELS } = await import('../lib/i18n/site-labels.js');
+  const de = workspaceMessages('de');
+  // Every label the card can render must have a row: a missing one would silently stay English
+  // on a translated page (the fallback is invisible unless you compare languages).
+  for (const label of PREVIEW_LABELS) assert.ok(de[label], `no German row for ${JSON.stringify(label)}`);
+  const german = Object.fromEntries(PREVIEW_LABELS.map((label) => [label, de[label]]));
+
+  const dom = new JSDOM('<div class="row"><button id="review">Analyze with Chess Review</button></div>', {
+    url: 'https://www.chess.com/game/live/12345678', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  const w = dom.window;
+  let labels = {};
+  let storedListener = null;
+  w.chrome = {
+    runtime: {
+      getURL: (path) => 'chrome-extension://test/' + path,
+      sendMessage: async (message) => {
+        if (message.type === 'reviewButtonLanguage') return labels;
+        if (message.type !== 'buttonPreview') return { ok: true };
+        return {
+          ok: true, key: 'chesscom:12345678', estimated: true,
+          players: { w: 'Alice', b: 'Bob' }, accuracy: { w: 88.8, b: 77.7 },
+          counts: { w: { inacc: 2 }, b: { blunder: 1 } }, me: 'w',
+        };
+      },
+    },
+    storage: {
+      onChanged: { addListener: (listener) => { storedListener = listener; } },
+      local: { get: async () => ({}) },
+    },
+  };
+  w.eval(readFileSync(new URL('../button-preview-content.js', import.meta.url), 'utf8'));
+  const button = w.document.getElementById('review');
+  w.ChessReviewButtonPreview.register(button, { getContext: () => ({ key: 'chesscom:12345678' }), api: w.chrome });
+  await new Promise((resolve) => w.setTimeout(resolve, 0));
+
+  const card = button.nextElementSibling;
+  const tag = () => card.querySelector('.chess-review-preview-tag').textContent;
+  const title = () => card.querySelector('.chess-review-preview-title').textContent;
+  const note = () => card.querySelector('.chess-review-preview-note').textContent;
+  assert.equal(title(), 'Game review preview');
+  assert.equal(tag(), 'Estimate');
+  assert.match(note(), /20,000-node pass/);
+
+  // The popup (or the analysis page's flag) chooses German: the mounted card repaints in place.
+  labels = german;
+  storedListener({ language: { newValue: 'de' } }, 'local');
+  await new Promise((resolve) => w.setTimeout(resolve, 20));
+  assert.equal(title(), de['Game review preview']);
+  assert.equal(tag(), de['Estimate']);
+  assert.equal(note(), de['Quick 20,000-node pass. Open the review for the exact scores.']);
+
+  // Clearing the choice goes back to English (an empty label map is the English fallback).
+  labels = {};
+  storedListener({ language: { newValue: undefined } }, 'local');
+  await new Promise((resolve) => w.setTimeout(resolve, 20));
+  assert.equal(title(), 'Game review preview');
+  assert.equal(tag(), 'Estimate');
+  dom.window.close();
+});

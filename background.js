@@ -15,7 +15,7 @@ import { rememberAccount, siteForUrl } from "./lib/identity.js";
 import { INTRO_NEW_INSTALL } from "./lib/learning-announcement.js";
 import { LANGUAGE_STORAGE_KEY } from "./lib/i18n/languages.js";
 import { workspaceMessages } from "./lib/i18n/workspace-messages.js";
-import { SITE_LABELS } from "./lib/i18n/site-labels.js";
+import { SITE_LABELS, PREVIEW_LABELS } from "./lib/i18n/site-labels.js";
 
 // The toolbar tooltip follows the interface language (upstream's, ported 2026-12-22): the
 // manifest's static title is the English fallback; the popup's picker and the analysis
@@ -89,12 +89,14 @@ browserAPI.tabs?.onUpdated?.addListener((tabId, change) => {
 browserAPI.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // The content scripts' injected button labels follow the interface language (upstream's,
   // ported 2026-12-22): the background owns the catalogs, and ONLY the extension-owned
-  // SITE_LABELS are ever sent into the isolated world.
+  // SITE_LABELS + PREVIEW_LABELS are ever sent into the isolated world (the post-game preview
+  // card's copy rides the same map, so a language switch repaints the card in place).
   if (msg?.type === "reviewButtonLanguage") {
     if (sender.frameId !== 0 || !sender.tab || !siteForUrl(sender.url || sender.tab.url)) return;
     browserAPI.storage.local.get(LANGUAGE_STORAGE_KEY).then(stored => {
       const translations = workspaceMessages(stored[LANGUAGE_STORAGE_KEY]);
-      return Object.fromEntries(SITE_LABELS.filter(label => Object.hasOwn(translations, label))
+      return Object.fromEntries([...SITE_LABELS, ...PREVIEW_LABELS]
+        .filter(label => Object.hasOwn(translations, label))
         .map(label => [label, translations[label]]));
     }).then(sendResponse, () => sendResponse({}));
     return true;

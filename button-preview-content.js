@@ -64,7 +64,7 @@
   // sends ONLY the extension-owned SITE_LABELS over `reviewButtonLanguage`; anything not in
   // the map falls back to its English source. The injected button's labels are tracked here
   // so a language switch (chosen in the popup or the analysis page) repaints them in place.
-  let labels = {}, languageRequest = 0;
+  let labels = {}, languageRequest = 0, labelGeneration = 0;
   const labelSources = new WeakMap();
   const text = source => Object.hasOwn(labels, source) ? labels[source] : source;
   function setLabel(label, source) {
@@ -79,6 +79,9 @@
     }
     if (request !== languageRequest) return;
     labels = next || {};
+    // Bumped AFTER the map lands: the card's render guard compares against this, so a language
+    // switch repaints every mounted card even when its key/stamp/state are unchanged.
+    labelGeneration++;
     for (const entry of entries) {
       // Only a label whose English source was recorded (the builder's setReviewLabel call) is
       // repainted — a label with no recorded source keeps the text its builder wrote.
@@ -111,8 +114,8 @@
   function createCard() {
     const card = h("div", { class: "chess-review-preview", "data-state": "pending" },
       h("div", { class: "chess-review-preview-head" },
-        h("span", { class: "chess-review-preview-title", text: "Game review preview" }),
-        h("span", { class: "chess-review-preview-tag", "data-estimate": "true", text: "Estimating…" })),
+        h("span", { class: "chess-review-preview-title", text: text("Game review preview") }),
+        h("span", { class: "chess-review-preview-tag", "data-estimate": "true", text: text("Estimating…") })),
       h("div", { class: "chess-review-preview-sides" }),
       h("div", { class: "chess-review-preview-note" }));
     card.setAttribute("aria-live", "polite");
@@ -191,36 +194,41 @@
     const stamp = key ? (state ? (state.done ? (state.result || null) : PENDING_STAMP) : null) : PENDING_STAMP;
     const pendingState = state && !state.done ? state : null;
     if (card.dataset.rendered === "1" && entry.renderedKey === key && entry.renderedStamp === stamp
-      && entry.renderedState === pendingState) return;
+      && entry.renderedState === pendingState && entry.renderedLang === labelGeneration) return;
     entry.renderedKey = key;
     entry.renderedStamp = stamp;
     entry.renderedState = pendingState;
+    entry.renderedLang = labelGeneration;
     card.dataset.rendered = "1";
     if (!key) { card.hidden = true; return; }
     const sides = card.querySelector(".chess-review-preview-sides");
     const note = card.querySelector(".chess-review-preview-note");
     const tag = card.querySelector(".chess-review-preview-tag");
+    // The card is created once and reused, so its title is refreshed here too — otherwise a
+    // language switch would leave the head in the language it was first painted in.
+    const title = card.querySelector(".chess-review-preview-title");
+    if (title) title.textContent = text("Game review preview");
     if (!state || !state.done) {
       card.hidden = false;
       card.dataset.state = "pending";
       delete card.dataset.reason;
-      tag.textContent = "Estimating…";
+      tag.textContent = text("Estimating…");
       tag.dataset.estimate = "true";
-      sides.replaceChildren(h("div", { class: "chess-review-preview-wait", text: "Scoring every move at 20,000 nodes…" }));
+      sides.replaceChildren(h("div", { class: "chess-review-preview-wait", text: text("Scoring every move at 20,000 nodes…") }));
       note.textContent = "";
       return;
     }
     const result = state.result;
     if (!result?.ok) {
       const reason = REASONS[result?.reason] ? result.reason : "unknown";
-      const retry = h("button", { class: "chess-review-preview-retry", type: "button", text: "Retry" });
+      const retry = h("button", { class: "chess-review-preview-retry", type: "button", text: text("Retry") });
       retry.addEventListener("click", () => retryNow(key));
       card.hidden = false;
       card.dataset.state = "unavailable";
       card.dataset.reason = reason;
-      tag.textContent = "Unavailable";
+      tag.textContent = text("Unavailable");
       sides.replaceChildren(
-        h("div", { class: "chess-review-preview-wait", text: REASONS[reason], title: result?.error || REASONS[reason] }),
+        h("div", { class: "chess-review-preview-wait", text: text(REASONS[reason]), title: result?.error || text(REASONS[reason]) }),
         // Nothing this page can do will reconnect a dead extension context: ask for a reload instead.
         ...(reason === "reload" ? [] : [retry]),
       );
@@ -230,13 +238,13 @@
     delete card.dataset.reason;
     card.hidden = false;
     card.dataset.state = "ready";
-    tag.textContent = result.estimated ? "Estimate" : "Full review";
+    tag.textContent = text(result.estimated ? "Estimate" : "Full review");
     tag.dataset.estimate = result.estimated ? "true" : "false";
     const order = result.me === "b" ? ["b", "w"] : ["w", "b"];
     sides.replaceChildren(...order.map((side) => sideRow(side, result)));
-    note.textContent = result.estimated
+    note.textContent = text(result.estimated
       ? "Quick 20,000-node pass. Open the review for the exact scores."
-      : "From your saved review of this game.";
+      : "From your saved review of this game.");
   }
 
   function renderAll() {

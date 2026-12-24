@@ -185,6 +185,24 @@ never inside `settings`.
 Strings a catalog does not cover fall back to English — a half-covered page still works;
 it just shows English for the missing rows.
 
+## What is translated today (the post-game preview card)
+
+The card that chess.com/Lichess show under our button is rendered by a **content script in the
+page's isolated world**, so it cannot use the DOM translator. It rides the same label channel as
+the injected button instead: `lib/i18n/site-labels.js` exports `PREVIEW_LABELS` (the card's
+copy), the background's `reviewButtonLanguage` handler sends `SITE_LABELS + PREVIEW_LABELS` —
+only strings that actually have a row — and `button-preview-content.js` renders every card
+string through its `text()` map. A language switch repaints the mounted card because the render
+guard keys on a `labelGeneration` that is bumped **after** the new map lands (and the card title
+is refreshed on every render, since the card element is created once and reused).
+
+18 rows were added for the card (the title, the pending/estimate/full-review tags, the two
+notes, the Retry button and all eleven failure reasons). The category badge titles/alt text stay
+English — they are the grade vocabulary, the same test-locked rule as everywhere else.
+Verified by `tests/button-preview.test.mjs` (every `PREVIEW_LABELS` entry must have a German row;
+the card repaints EN→DE→EN) and `tmp-ext-test/button-labels-browser.mjs` (real browser on the
+chess.com fixture: "Vorschau der Partienanalyse" / "Schätzung…" → back).
+
 ## What is translated today (the Progress page)
 
 `progress.js` is wired with the same engine as the analysis page (slice 15, 2026-12-22): it
