@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {historyGame,inferredPlayer,rankPlayers,rememberAnalyzedGame,archivePlayers,PLAYER_HISTORY_KEY} from '../lib/player-history.js';
+import {historyGame,inferredPlayer,inferredPlayerProfile,rankPlayers,rememberAnalyzedGame,archivePlayers,PLAYER_HISTORY_KEY} from '../lib/player-history.js';
 import {app,settle} from './helpers/app.mjs';
 
 function game(id,white='Owner',black='Opponent',site='chesscom') {
@@ -153,4 +153,32 @@ test('a share link never carries the sender\'s viewing identity',async t=>{
   assert.equal(meta.flip,false);
   assert.equal('perspective' in meta,false,'the recipient must resolve their own signed-in account');
   assert.equal('identitySource' in meta,false);
+});
+
+test('the inferred player carries the country their own games reported, and nothing else', () => {
+  // Several opponents and a clear lead establish the player (the same rule inferredPlayer uses).
+  const withFlags = (id, side) => ({
+    ...game(id, 'Owner', 'Foe' + id),
+    meta: {...game(id).meta, [side]: {user: 'Owner', countryId: 'us'}},
+  });
+  const library = [withFlags(1, 'white'), withFlags(2, 'black'), game(3, 'Owner', 'Other'), game(4, 'Owner', 'Another')];
+  const store = {library};
+  const profile = inferredPlayerProfile(store, 'chesscom');
+  assert.equal(profile?.name, 'Owner');
+  assert.equal(profile?.country, 'US', 'the country comes from a game where the named player matches (stored uppercased)');
+
+  // No country anywhere: the player is still inferred, the flag is simply absent.
+  const plain = [game(1, 'Owner', 'Alpha'), game(2, 'Owner', 'Bravo'), game(3, 'Owner', 'Charlie'), game(4, 'Owner', 'Delta')];
+  assert.equal(inferredPlayerProfile({library: plain}, 'chesscom')?.country, null);
+
+  // An unvalidated token is never attached: a seat whose page token has no flag art stays anonymous.
+  const bogus = {...game(9, 'Owner', 'Zed'), meta: {...game(9).meta, white: {user: 'Owner', countryId: 'not-a-country'}}};
+  assert.equal(historyGame(bogus).whiteCountry, undefined, 'historyGame drops a token with no flag art');
+
+  // The token must belong to the named player on that side — a scraped country never crosses seats.
+  const crossed = {...game(10, 'Owner', 'Foe'), meta: {...game(10).meta, white: {user: 'SomebodyElse', countryId: 'us'}}};
+  assert.equal(historyGame(crossed).whiteCountry, undefined, 'a country is only kept for the matching seat');
+
+  // Nothing inferred: no profile at all.
+  assert.equal(inferredPlayerProfile({library: [game(1)]}, 'chesscom'), null);
 });
