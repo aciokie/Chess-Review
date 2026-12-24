@@ -12,6 +12,8 @@ import { assertReviewableVariant, gameVariant } from "./lib/variant.js";
 import { createReviewArchive } from "./lib/review-archive.js";
 import { createTranslator, loadLanguage, LANGUAGES, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, isSupportedLanguage } from "./lib/i18n/index.js";
 import { createWorkspaceLocalization } from "./lib/i18n/workspace.js";
+// The Player profile is ~1 MB of UI loaded on first use, never on the review startup path.
+import { loadProfileStory } from "./lib/profile-loader.js";
 import { NativeEngine, nativeMessagingSupported, probeNativeHost, NATIVE_SCORING_CAPABILITY } from "./engine/native.js";
 import { flagCodeForCountryId, countryNameForId } from "./flags.js";
 import { browserAPI } from "./browser-compat.js";
@@ -24,8 +26,8 @@ import { moveGrade, gradeSvg, BADGE_APPEARANCES, BADGE_FONTS } from "./lib/move-
 import { CATEGORY_SYMBOLS, CATEGORY_SYMBOL_OPTIONS, categoryBadgeSymbol, cleanBadgeSymbols } from "./lib/category-badges.js";
 import { gameStatistics, gamePhases } from "./lib/game-statistics.js";
 import { detectMotifs, MOTIF_TYPES } from "./lib/tactical-motifs.js";
-import { rememberAnalyzedGame, historyGame, inferredPlayer, PLAYER_HISTORY_KEY } from "./lib/player-history.js";
-import { identityForGame } from "./lib/identity.js";
+import { rememberAnalyzedGame, historyGame, inferredPlayer, inferredPlayerProfile, PLAYER_HISTORY_KEY } from "./lib/player-history.js";
+import { identityForGame, knownAccounts, IDENTITY_KEY } from "./lib/identity.js";
 import { libraryFlip } from "./lib/library-seat.js";
 import { fullHdReferenceLayout, panelScale } from "./lib/full-hd-layout.js";
 import { panelGroupBounds, scalePanelGroup, movePanelGroup } from "./lib/panel-layout.js";
@@ -3163,6 +3165,9 @@ function boardCategory() {
   return null;
 }
 function paintBoard() {
+  // The Player profile swaps the review board for its own; repainting it here would draw the
+  // reviewed position over the game the profile is showing.
+  if (profileOwnsBoard()) return;
   hideBoardBadgeTip();
   const pos = activePos();
   const boardEl = UI.boardWrap.querySelector(".board");
@@ -3314,6 +3319,7 @@ function arrowBuild(pts, headLen, headHalf) {
 }
 const arrowFmt = (p) => `${+p.x.toFixed(4)},${+p.y.toFixed(4)}`;
 function renderBestArrow() {
+  if (profileOwnsBoard()) return;   // the profile board draws its own hint arrows
   const board = UI.boardWrap.querySelector(".board");
   if (!board) return;
   let svg = board.querySelector("svg.best-arrow");
@@ -3436,6 +3442,7 @@ function toggleUserArrow(from, to) {
 }
 // preview: temporary arrow during dragging (drawn on top of the saved ones).
 function renderUserArrows(preview) {
+  if (profileOwnsBoard()) return;   // the profile board is not the review board to mark up
   const board = UI.boardWrap.querySelector(".board");
   if (!board) return;
   let svg = board.querySelector("svg.user-arrows");
@@ -3585,6 +3592,7 @@ function threatFen(fen) {
 // "Show the threat": draw the opponent's best move (as if it were their turn) as a yellow arrow.
 let _threatToken = 0;
 async function renderThreatArrow() {
+  if (profileOwnsBoard()) return;   // the threat arrow belongs to the reviewed position, not the profile's game
   const board = UI.boardWrap.querySelector(".board");
   if (!board) return;
   let svg = board.querySelector("svg.threat-arrow");
@@ -4439,11 +4447,14 @@ function capturedInfo() {
   for (const t in value) diff += ((cnt.w[t] || 0) - (cnt.b[t] || 0)) * value[t];
   return { capturedBy, diff };
 }
-function playerStrip(side) {
-  const p = S.players[side];
-  const toMove = activePos().fen.split(" ")[1] === side;
-  const clock = clockFor(side);
-  const { capturedBy, diff } = capturedInfo();
+// `context` is the Player profile's game view: it renders a strip for an arbitrary player at an
+// arbitrary position (no captured material, no clock, no live Elo), while the review keeps calling
+// this with no context and gets exactly what it got before.
+function playerStrip(side, context = null) {
+  const p = context?.player || S.players[side] || { name: side === "w" ? "White" : "Black" };
+  const toMove = (context?.fen || activePos().fen).split(" ")[1] === side;
+  const clock = context ? "" : clockFor(side);
+  const { capturedBy, diff } = context ? { capturedBy: () => [], diff: 0 } : capturedInfo();
   const caps = capturedBy(side);
   // The "+N" sits next to whichever side is ahead; nothing when equal or on the trailing side.
   const ahead = side === "w" ? diff > 0 : diff < 0;
@@ -4468,7 +4479,7 @@ function playerStrip(side) {
     : el("span", { class: "avatar", style: { background: side === "w" ? "#3f7d3a" : "#5a5a5a" } }, (p.name[0] || "?").toUpperCase());
   // Live board: show the running Elo estimate next to each name and a Resign button per side, so
   // either player can end the game from their own strip at the top or bottom of the board.
-  const live = isLiveBoard();
+  const live = !context && isLiveBoard();
   const est = live ? ratingEstimate(side) : null;
   const kids = [
     avatar,
@@ -6756,7 +6767,7 @@ function waitForBackgroundAnalysis(job, delay) {
 // Anything that owns the engine or the screen right now beats a warm-up search.
 function backgroundAnalysisBusy() {
   return document.hidden || S.analysisMode || !!S.practice || !!S.bestWalking || !!S.lineWalking
-    || panelPending.size > 0 || !!S.liveEngine?.current || Date.now() - backgroundInteractionAt < 500;
+    || profileOwnsBoard() || panelPending.size > 0 || !!S.liveEngine?.current || Date.now() - backgroundInteractionAt < 500;
 }
 // Store a warmed search as annotation evidence when it passes the very validation the on-demand
 // key-move pass uses; the scored pair is never touched. If that changes a move's category, repaint
@@ -7668,6 +7679,8 @@ function applyUiLanguage(id) {
     workspaceLocalization.setLanguage(i18n);
     placeSectionRail();   // the rail's labels come from the catalog too
   }
+  // The profile workspace translates its own copy; a language switch rewrites it in place.
+  profileWorkspace?.refreshLanguage();
   updateLanguageToggle();
   // A list left open (a language followed from another tab) is written again in place.
   if (UI.languageMenu) { const scroll = UI.languageMenu.scrollTop; openLanguageMenu(); if (UI.languageMenu) UI.languageMenu.scrollTop = scroll; }
@@ -9700,10 +9713,12 @@ function renderPlaystyle() {
   );
 }
 
-// Section rail: Review / Learn / Playstyle switching.
+// Section rail: Review / Learn / Playstyle / Profile switching.
 let sectionRail = null;
 let sectionRailFrame = 0;
-function currentSection() { return S.section; }
+// While the Player profile is open it owns the rail's highlight (its own section), whatever the
+// underlying section was — closing it returns to that section, never to a stale "profile".
+function currentSection() { return profileOwnsBoard() ? "profile" : S.section; }
 // Position the section rail at a reliable visible spot on the right side of the screen,
 // beside the panels. Upstream's rect-based placement can land off-screen when panel
 // dimensions are zero or the window is narrow, so we use a fixed right-side position.
@@ -9733,10 +9748,9 @@ function syncSectionRail({animate = true} = {}) {
   sectionRail.set(currentSection(), {animate});
   scheduleSectionRail();
 }
-function selectSection(section) {
-  if (section === currentSection()) { sectionRail?.acknowledge(section); return; }
-  S.section = section;
-  // Hide/show modules based on section.
+// Hide/show the modules for a section. The profile hides everything too (the workspace fades the
+// review chrome out itself); the playstyle mount only shows for its own section.
+function applySectionVisibility(section) {
   const showReview = section === "review";
   for (const mod of UI.canvas.querySelectorAll(".mod")) {
     const key = mod.dataset.mod;
@@ -9744,9 +9758,122 @@ function selectSection(section) {
     mod.hidden = !showReview;
   }
   UI.sectionRail.hidden = false;   // rail always visible
-  UI.playstyle.hidden = showReview; // playstyle hidden when reviewing
-  if (!showReview) renderPlaystyle();
+  UI.playstyle.hidden = showReview || section === "profile";
+  if (section === "playstyle") renderPlaystyle();
+}
+function selectSection(section) {
+  if (section === currentSection()) { sectionRail?.acknowledge(section); return; }
+  // "profile" is a view, not a persisted section: S.section keeps whatever was underneath so
+  // closing the profile lands back on it.
+  if (section !== "profile") S.section = section;
+  applySectionVisibility(section);
+  if (section === "profile") void openProfile();
   syncSectionRail();
+}
+
+/* ---------------- Player profile workspace (stage 5b) ----------------
+   Upstream's profile is a slide deck over the board: it fades the review chrome out, glides the
+   pieces between the games it shows, and hands the board back on close. The fork reaches it from
+   its own rail section (upstream folds the profile into its Playstyle button). Everything here is
+   inert until the workspace is open — the guards above are the only review code that changes
+   behaviour, and only while `profileOwnsBoard()` is true. */
+let profileWorkspace = null;
+let openingProfile = false;
+function profileOwnsBoard() { return !!profileWorkspace && !profileWorkspace.closed; }
+// The profile board's hint arrow, in the review's own arrow geometry (puzzle-move-arrow.js appends
+// the returned node into an 8x8 viewBox). The fork's arrowXY reads S.flipped — the same orientation
+// the profile board is opened with.
+function profileBestArrow(from, to) {
+  const color = /^#[0-9a-f]{6}$/i.test(S.settings.bestArrowColor || "") ? S.settings.bestArrowColor : ARROW_COLOR;
+  const { shaft, head } = arrowBuild(arrowWaypoints(arrowXY(from), arrowXY(to)), S.settings.arrowHead, S.settings.arrowHead * 0.7);
+  return arrowNode(shaft, head, color);
+}
+// Who could this profile be about? Signed-in and remembered accounts for the site first, then the
+// player who recurs across reviewed games, then the legacy saved username (Chess.com only).
+async function profileIdentity(site) {
+  let store = {};
+  try { store = await browserAPI.storage.local.get([IDENTITY_KEY, PLAYER_HISTORY_KEY, "library", "username"]) || {}; } catch {}
+  const accountsFor = (s) => [...new Set([...knownAccounts(store, s), inferredPlayer(store, s), s === "chesscom" ? store.username : ""].filter(Boolean))];
+  const accountsBySite = {chesscom: accountsFor("chesscom"), lichess: accountsFor("lichess")};
+  const accounts = accountsBySite[site];
+  const profile = inferredPlayerProfile(store, site);
+  const country = profile && accounts[0] && profile.name.toLowerCase() === accounts[0].toLowerCase()
+    ? flagCodeForCountryId(profile.country) : null;
+  return {site, accounts, accountsBySite, country};
+}
+async function openProfile({shared = null} = {}) {
+  if (profileWorkspace || openingProfile) return;
+  movePreview.cancel();   // the fork's hover preview (upstream's explanationPreview)
+  if (S.practice && (S.practice.rolling || S.practice.demoing || S.practice.busy)) {
+    toast("Let the current practice move finish, then open the profile.");
+    return;
+  }
+  learningAnnouncement?.close();
+  openingProfile = true;
+  let StoryWorkspace;
+  try { ({StoryWorkspace} = await loadProfileStory()); }
+  catch (error) { console.warn(error); toast("The player profile could not load. Try again."); openingProfile = false; return; }
+  if (profileWorkspace) { openingProfile = false; return; }
+  pauseBackgroundAnalysis();
+  closePromotionPicker();
+  if (S.autoTimer) { clearInterval(S.autoTimer); S.autoTimer = null; renderControls(); }
+  stopLineWalk(); hideBoardBadgeTip(); reviewEffects.clear();
+  UI.settings.hidden = true;
+  const site = shared?.site || (S.meta?.url && /lichess\.org/i.test(S.meta.url) ? "lichess" : "chesscom");
+  const identity = await profileIdentity(site);
+  const flag = (code) => code
+    ? el("img", { class: "avatar avatar-flag", src: _url(`flags/${code}.svg`), alt: countryNameForId(code) || "", draggable: "false" })
+    : null;
+  profileWorkspace = new StoryWorkspace({
+    document, storage: browserAPI.storage.local, storageEvents: browserAPI.storage.onChanged,
+    sendMessage: (message) => browserAPI.runtime.sendMessage(message),
+    stage: UI.canvas, boardWrap: UI.boardWrap, makePiece, flipped: S.flipped,
+    settings: () => S.settings,
+    writeSettings: (patch) => { for (const [key, value] of Object.entries(patch || {})) void setSetting(key, value); },
+    identity, shared, toast,
+    icon: (name) => ICONS[name] || "", flag, url: _url,
+    // The fork has no custom-canvas scale for the profile yet; 1 renders it at natural size.
+    uiScale: () => 1,
+    translate: (source) => i18n.workspace(source),
+    playGameMove: (move) => { if (move) playEvent(sanSound(move.san)); },
+    playPuzzleWrong: playWrongSound,
+    drawBestArrow: profileBestArrow,
+    renderGamePlayer: (side, player, fen) => playerStrip(side, { player, fen }),
+    renderGameEvaluation: (bar, score, flipped) => {
+      bar.className = "profile-game-eval evalbar" + (flipped ? " flipped" : "");
+      const fill = bar.querySelector(".white-fill");
+      const top = bar.querySelector(".score.top"), bot = bar.querySelector(".score.bot");
+      if (score == null) {
+        if (fill) fill.style.height = "50%";
+        if (top) top.textContent = "";
+        if (bot) bot.textContent = "";
+        return;
+      }
+      const cp = scoreToCp(score), text = evalBarText(score);
+      if (fill) fill.style.height = (score.mate != null ? (score.mate > 0 ? 100 : 0) : 50 + Math.max(-600, Math.min(600, cp)) / 600 * 46) + "%";
+      if (top) top.textContent = cp < 0 ? text : "";
+      if (bot) bot.textContent = cp >= 0 ? text : "";
+    },
+    gameGeometry: () => {
+      const board = UI.boardWrap.querySelector(".board")?.getBoundingClientRect();
+      const bar = UI.evalbar?.querySelector(".evalbar")?.getBoundingClientRect();
+      return board?.width && bar?.width ? { width: bar.width, gap: Math.max(8, board.left - bar.right), board: board.width } : null;
+    },
+    createAnalysisEngine: () => createEngine({ Threads: 1, Hash: 16, "Skill Level": 20 }),
+    requestClose: () => profileWorkspace?.close(),
+    restoreBoard: () => { if (!UI.boardWrap.querySelector(".board")) return; buildBoard(); renderPlayers(); },
+    onClose: () => {
+      if (profileWorkspace && profileWorkspace.closed) profileWorkspace = null;
+      applySectionVisibility(S.section);
+      syncSectionRail();
+      if (UI.settings && !UI.settings.hidden) renderSettings();
+      sectionRail?.buttons.get("profile")?.focus({ preventScroll: true });
+    },
+  });
+  openingProfile = false;
+  syncSectionRail();
+  try { await profileWorkspace.open(); }
+  catch (error) { console.warn(error); toast("The player profile could not open."); profileWorkspace?.close(); }
 }
 
 // Initialize section rail after the UI is built.
@@ -9846,6 +9973,9 @@ function toggleAuto() {
 }
 document.addEventListener("keydown", (e) => {
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  // The Player profile owns the keyboard while it is open (its own shell handles Escape and the
+  // slide keys); the review's shortcuts must not navigate a board nobody can see.
+  if (profileOwnsBoard()) return;
   if (languageMenuKey(e)) return;   // language list open: Escape closes it; nav keys close it and then navigate
   if (promoPicker && promotionKey(e)) return;   // promotion panel open: Q/N/R/B pick, Esc cancels
   // During practice the only shortcut is Escape to exit; nav keys are disabled.
