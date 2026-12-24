@@ -94,7 +94,18 @@ ported/wired:
   consistent with the other rows. Browser-proven: the default Engine category's `.set-note`
   is the German note.
 
-  **Remaining row batches (same playbook):** the Engine `ENGINE_INFO` tooltips (14), the badge-symbol emblem names and
+  **The Engine `ENGINE_INFO` tooltips are translated too (2026-12-24, slice 14):** a seventh
+  `# Fork settings slice: Engine tooltips` adds the 14 rendered info-tooltip strings × 15
+  languages (the hover tooltips on Analysis lines / Panel lines / Depth / Workers / Build /
+  Rating estimate / Strength / Hash and the 6 classification thresholds). Embedded grade words
+  (Good / Excellent / Inaccuracy / Blunder / Mistake / Miss / Great / clear advantage) and
+  technical tokens (Stockfish, NNUE, WASM, Windows, Skill Level, Hash, Elo, CPU) stay English;
+  the ratingMode tooltip references the translated "Use recorded rating"/"Moves only" button
+  labels. The dead `fastAnalysis` entry (never rendered) is deliberately not a row.
+  Browser-proven: hovering the "Analysis lines" label renders the German classifyLines tooltip
+  in `.q-tip-body`.
+
+  **Remaining row batches (same playbook):** the badge-symbol emblem names and
   font style words (picker-internal; global-row polysemy risk — check each word's other render
   contexts first; font NAMES are proper nouns, never rows), the dynamic aria-label composites
   ("Brilliant badge: …" — would need template machinery), the archive/blank-workspace strings,
@@ -108,8 +119,9 @@ ported/wired:
   and the Developer batch `extract-developer-strings.mjs` / `build-developer-rows.mjs` /
   `check-developer-rows.mjs`, plus `extract-engineinfo-strings.mjs` (a 4-variant byte check for
   \"-escaped quotes and \\u-escaped dashes) → `build-scoringnote-rows.mjs` / `check-scoringnote-rows.mjs`
-  (the 9 scoring notes; the tooltips split is `tooltips-sources.json`). The Engine + Sound +
-  Developer builders carry the English-leak refusal, and the Sound extractor special-cases the
+  (the 9 scoring notes) and `tooltips-sources.json` → `build-tooltips-rows.mjs` /
+  `check-tooltips-rows.mjs` (the 14 ENGINE_INFO tooltips). The Engine + Sound +
+  Developer + tooltip builders carry the English-leak refusal, and the Sound extractor special-cases the
   `label + " sound"` concatenations like the Visual CONCAT_ARIA. Traps that still apply: move-grade names must
   NEVER become rows (test-locked); sources must byte-match the rendered text (em dash vs hyphen,
   `…` vs `...`, `’` vs `'`); rows are GLOBAL to the translated zone — a common word translates
