@@ -401,6 +401,16 @@ function engineWorkerCount(requested = null, positions = Infinity,
 
 const DEFAULT_SETTINGS = {
   categoryNames: {},
+  // Player profile (stage 7): the workspace's own defaults, mirroring upstream. Read with
+  // fallbacks everywhere (lib/profile/filters.js, workspace.js), so an older save behaves the
+  // same; none of these belong in analysisSettingsKey — a profile preference must never
+  // re-analyse a saved review.
+  profilePeriod: "year", profileBudget: "standard", profileIncludeBots: false,
+  // Which games the profile counts (the gear in its header, lib/profile/filters.js): one colour,
+  // rated only, no games under 10 moves, and opponents left out per account.
+  profileColor: "all", profileRatedOnly: false, profileSkipShort: false, profileExcludedOpponents: {},
+  // Accuracy check that runs by itself after a profile is built: depth and which games.
+  profileDepth: "fast", profileSample: "all",
   theme: "dark", accent: "#7fb45f", accentCustom: "#9b72d0", density: "compact",
   evalView: "both", mlStyle: "rows", badgeStyle: "icon", badgeScale: 1,
   // Eval-graph look (see renderGraph), eval-BAR look (see renderEvalBar) and the Insight-panel text size (px).

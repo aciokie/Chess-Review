@@ -104,3 +104,26 @@ test('the sound category resets every sound setting', async (t) => {
   assert.equal(a.state.settings.soundFx.move.snd, 'default');
   assert.equal(a.state.settings.soundFx.move.volume, 100);
 });
+
+// Stage 7: the profile's own preferences live in DEFAULT_SETTINGS (upstream's values) and must
+// never touch the key a saved review is matched by — a profile preference is not a review one.
+test('the player-profile preferences default sanely and never re-analyse a review', (t) => {
+  const a = withApp(t);
+  const defaults = a.run('DEFAULT_SETTINGS');
+  assert.equal(defaults.profilePeriod, 'year');
+  assert.equal(defaults.profileBudget, 'standard');
+  assert.equal(defaults.profileIncludeBots, false);
+  assert.equal(defaults.profileColor, 'all');
+  assert.equal(defaults.profileRatedOnly, false);
+  assert.equal(defaults.profileSkipShort, false);
+  // Cross-realm object: compare by value, not prototype.
+  assert.equal(JSON.stringify(defaults.profileExcludedOpponents), '{}');
+  assert.equal(defaults.profileDepth, 'fast');
+  assert.equal(defaults.profileSample, 'all');
+  const before = a.call('analysisSettingsKey');
+  a.state.settings.profilePeriod = 'month';
+  a.state.settings.profileIncludeBots = true;
+  a.state.settings.profileDepth = 'deep';
+  a.state.settings.profileExcludedOpponents = { 'chesscom:tester': ['friend'] };
+  assert.equal(a.call('analysisSettingsKey'), before, 'a profile preference must not invalidate saved reviews');
+});
