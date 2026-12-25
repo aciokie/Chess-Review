@@ -48,6 +48,25 @@ The upstream Learn workspace is a separate page/state store; it must not take ov
 
 | Finished Chess.com bot-game review | Ported from upstream `067d88b4`, 2026-12-25 (slice 24) | A bot game has no public archive entry and may never get a numeric id, so its PGN is rebuilt **locally** from the page's own main-line move list: `lib/computer-game.js` (upstream verbatim) validates the moves/result/mate consistency and sanitises player names; `content.js` reads a completed score sheet only on computer pages (`computerScoreSheet`: one result row, main-line plies only, no variations/clocks/ambiguous sheets) and reports it as `info.computerGame`; `analyze-flow.js`'s computer branch trusts only the current page's id and refuses a stale/rematch URL instead of reloading; preview keys gained the `chesscom:computer:<id>` prefix (button-preview + service); `player-history.js` never learns an account or archive candidate from a bot game; `background.js`'s `runAnalyze` now returns `{ok, code, error}` so the in-page button can name the one expected failure (`COMPUTER_GAME`) on its title. Adapted, not verbatim, where the fork's `analyze-flow.js` predates upstream's newer flow (no `analyzeChesscomUrl`/`chessTabPayload` here — the pasted-computer-link path is therefore not ported, documented). Locked by `tests/computer-game.test.mjs` (7: PGN rebuild + validation + name sanitising, preview key/service, identity exclusion, content-script read incl. the live-page negative, and a no-network `loadGameFromTab`); the busy-state contract in `tests/review-button.test.mjs` is preserved (only an explicit failure changes the cue). Docs: README usage paragraph + `docs/PRIVACY.md` (a bot review needs no lookup request). |
 
+## Upstream commits assessed and deferred (2026-12-25)
+
+After slice 27, the remaining post-`6f52778a` upstream commits were each assessed against this
+fork's architecture. All six are **deferred, not skipped by oversight** — each is built on a
+generation or subsystem this fork deliberately does not carry, and porting it would mean first
+refactoring the fork's simpler, protocol-pinned, test-locked design:
+
+| Commit | What it does | Why it is deferred |
+| --- | --- | --- |
+| `f8319e3e` | First-game onboarding; tour stays open on coach toggle | Its `analysis.js` integration needs upstream's newer section-rail/handoff stack (`sectionRailPending`, `openLearning`, `openProfile({fromTour})`, `prepareTourSections` + `LearningWorkspace.loadPuzzleData`). This fork's rail is a fixed right-side spot with no placement/handoff methods, and its 2-step install tour is ported and locked by 38 tests. |
+| `89e3b334` | Variation-move explanations + lost-lead highlights | Rewrites `lib/move-explanation.js` (151 KB → 160 KB). This fork carries an older, smaller generation (74 KB), so the rewrite does not apply; the fork's engine explanations are pinned to its own phrasebook generation. |
+| `216f3998` | Opt-in local Chess.com lookup (new `lib/direct-game.js`) | Hooks into upstream's newer `analyze-flow.js` lookup structure (`lookupChessGame`, variants gate, retryCurrent) that this fork's older `analyze-flow.js` does not have. |
+| `67a30124` | Enable that lookup in browser packages | Depends on `216f3998`. |
+| `bf626627` | 0.6.5 review/preview reliability | Reworks upstream's newer `chesscom.js` (150 lines) and preview stack; this fork's `chesscom.js` and fork-native preview card diverged. |
+| `e01f1f49` | domutils compat for the linter | Tooling for upstream's lint setup; this fork's gate is `web-ext lint` + its own `scripts/lint.mjs`. |
+
+Revisit any of these only alongside the refactor that introduces the subsystem it needs — porting
+them piecemeal would regress tested, protocol-pinned behaviour for no user-visible gain.
+
 ## Remaining maintained upstream candidates
 
 1. **Chess960 support** — **LANDED 2026-12-22** (owner decision; see the table row above). Library: the 960-capable chess.js, engine-verified in both directions. Pipeline: `lib/variant.js` gate, the 960-castle record (`to: kingTo` + `castleTo`), the king-destination legal-target mark, the opening-name skip, aligned recent-games lists. Scoring follows upstream (same public model; fitting stays offline from the frozen standard cohort, so the standing priority is intact). Real-browser proof on upstream's own fixture game. **Documented follow-up, not forgotten:** the post-game preview card still refuses 960/Set-up games (`finishedPreviewGame` codes) — additive when wanted. The `/variants/` URL concern is CLOSED as investigated-no-action (2026-12-22): the live archive API proves chess.com serves 960 games at the ordinary `/game/live/<id>` URL (`rules: "chess960"` is metadata; `/variants/chess960` is just the hub), so `GAME_ID_RE` + the manifest already cover every 960 game page; the archive slice picks up 960 automatically (its source already whitelists `chess960`, and `gameMeta` parses those URLs to a real gameId).
