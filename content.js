@@ -490,8 +490,12 @@ function buildReviewButton(placement, mt = 14, mb = 3) {
   // over. It is a convenience layer only: the button and the review work without it.
   globalThis.ChessReviewButtonPreview?.register(btn, { getContext: reviewPreviewContext, api: browserAPI, label });
   let resetTimer = null;
+  // The current click's operation token. A reply that arrives after a newer click must not touch
+  // the button: it describes a game the user has already moved on from (upstream 2265b1de).
+  let opening = null;
 
   btn.addEventListener("click", () => {
+    const operation = (opening = {});
     btn.disabled = true;
     // Visual cue that the click registered: change text + disable (dims the button). Kept visible for
     // a fixed moment, then restored unconditionally so it can never get stuck. (Don't reset on the
@@ -503,6 +507,7 @@ function buildReviewButton(placement, mt = 14, mb = 3) {
       // After an extension reload the old content script loses its context — sendMessage throws
       // (Chrome) or rejects (Firefox), depending on when the context is invalidated.
       browserAPI.runtime.sendMessage({ type: "freeGameReview" }).then((result) => {
+        if (opening !== operation) return;   // a newer click owns the button now
         // Only an explicit, expected failure changes the cue: a bot game whose page does not expose
         // a usable move list gets its reason on the button instead of a silent reset. A missing or
         // ok result leaves the five-second reset to run — the busy cue is the feedback either way.
@@ -513,6 +518,7 @@ function buildReviewButton(placement, mt = 14, mb = 3) {
           globalThis.ChessReviewButtonPreview?.setTitle?.(btn, result.error);
         }
       }).catch(() => {
+        if (opening !== operation) return;
         clearTimeout(resetTimer);
         btn.disabled = false;
         setReviewLabel(label, "Reload the page ↻");
