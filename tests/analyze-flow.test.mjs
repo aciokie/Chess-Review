@@ -60,6 +60,19 @@ test('missing content script and username produces a recoverable username error'
   await assert.rejects(analyzeActiveTab(''), err => err.code === 'NO_USERNAME' && err.tabId === 1);
 });
 
+// A tab opened before the installation has no content script, so the first read comes back empty:
+// the failure must be marked needsReload so the background/popup reload the tab once instead of
+// failing the review (upstream fe46dff2).
+test('a missing content script is marked needsReload; a readable page is not', async t => {
+  setup(t);
+  await assert.rejects(analyzeActiveTab(''), err => err.code === 'NO_USERNAME' && err.needsReload === true);
+  const s = setup(t);
+  t.mock.method(chrome.tabs, 'sendMessage', async () => ({ ok: true, gameId: '12345678', usernames: [] }));
+  t.mock.method(globalThis, 'fetch', async () => { throw Error('unexpected network lookup'); });
+  await assert.rejects(analyzeActiveTab(''), err => err.code === 'NO_USERNAME' && !err.needsReload);
+  void s;
+});
+
 // The post-game preview imports the same game read-only. Merely visiting a finished game must never
 // turn that page's bottom player into the tracked account (which seats reviews and drives Progress).
 test('the read-only preview import resolves the game without writing the account handle', async t => {

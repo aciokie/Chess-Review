@@ -102,8 +102,9 @@ async function runCurrentAnalysis() {
     setStatus("Opening analysis …");
     window.close();
   } catch (err) {
-    if (err.code === "NO_GAME") {
-      // The chess SPA may not have exposed the just-finished game yet → reload once and retry.
+    if (err.code === "NO_GAME" || err.needsReload) {
+      // The chess SPA may not have exposed the just-finished game yet, or the tab was open before
+      // the installation and has no content script → reload once and retry.
       try {
         setStatus("Loading the game page …");
         await reloadActiveAndAnalyze($("username").value.trim(), err.tabId);

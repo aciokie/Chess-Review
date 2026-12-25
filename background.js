@@ -250,9 +250,10 @@ async function runAnalyze(onFail, tabId = null) {
     ({ username } = await browserAPI.storage.local.get("username"));
     await analyzeActiveTab(username, tabId);
   } catch (err) {
-    // Only a "can't see the game on the page" failure is worth a reload (the SPA hasn't exposed
-    // the finished game yet). Username/archive/network errors won't be fixed by reloading.
-    if (err.code !== "NO_GAME") { onFail(err); return { ok: false, code: err.code, error: err.message }; }
+    // Only a "can't see the game on the page" failure is worth a reload: the SPA hasn't exposed
+    // the finished game yet, or the tab predates the installation and has no content script.
+    // Archive/network errors won't be fixed by reloading.
+    if (err.code !== "NO_GAME" && !err.needsReload) { onFail(err); return { ok: false, code: err.code, error: err.message }; }
     try {
       await reloadActiveAndAnalyze(username, err.tabId);
     } catch (err2) {

@@ -8,8 +8,8 @@ export const chromeStub = {
     sendMessage: async () => null,
     query: async () => [],
     reload: async () => {},
-    onUpdated: {addListener() {}},
-    onRemoved: {addListener() {}},
+    onUpdated: {addListener() {}, removeListener() {}},
+    onRemoved: {addListener() {}, removeListener() {}},
   },
   storage: {
     local: {get: async () => ({}), set: async () => {}, remove: async () => {}},
