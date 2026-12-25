@@ -77,6 +77,11 @@ rating. No account, no server, no manual PGN copying.
 2. Click the extension icon → **Analyze this game**, or press `Ctrl+Shift+Y`.
 3. The game opens in an analysis tab where Stockfish reviews every position.
 
+For **Chess.com bot games**, open the finished game with its move list and result visible and choose
+**Analyze with Chess Review**. The extension replays the moves locally from the standard starting
+position — no lookup request is needed, and a pasted bot URL alone cannot supply the moves. For
+custom starting positions, paste the exported PGN instead.
+
 No game open? Open the popup and type any **Lichess or Chess.com username** under **Recent games**
 — it pulls that account's public games (from the official APIs) 30 at a time, newest first, with a "Load more games" button at the bottom until the account has no more; click one to review it. Each row shows the result, players, date, time control, move count and opening.
 

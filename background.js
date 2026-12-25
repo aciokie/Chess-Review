@@ -232,7 +232,7 @@ browserAPI.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // Reply once the flow finishes so the in-page button can drop its "Opening review" cue
     // immediately (instead of waiting out its 5s hard cap) and report a failure honestly
     // rather than pretending the review opened.
-    runAnalyze(stashError, sender.tab?.id).then((ok) => { try { sendResponse({ ok, done: true }); } catch {} });
+    runAnalyze(stashError, sender.tab?.id).then((result) => { try { sendResponse({ ...result, done: true }); } catch {} });
     return true; // keep the message channel open for the async sendResponse
   }
 });
@@ -242,6 +242,8 @@ browserAPI.commands.onCommand.addListener((command) => {
   if (command === "analyze-current") runAnalyze(showBadgeError);
 });
 
+// Returns {ok} or {ok:false, code, error} so the in-page button can name an expected failure
+// (e.g. COMPUTER_GAME: a bot page without a usable move list) instead of guessing.
 async function runAnalyze(onFail, tabId = null) {
   let username;
   try {
@@ -250,15 +252,15 @@ async function runAnalyze(onFail, tabId = null) {
   } catch (err) {
     // Only a "can't see the game on the page" failure is worth a reload (the SPA hasn't exposed
     // the finished game yet). Username/archive/network errors won't be fixed by reloading.
-    if (err.code !== "NO_GAME") { onFail(err); return false; }
+    if (err.code !== "NO_GAME") { onFail(err); return { ok: false, code: err.code, error: err.message }; }
     try {
       await reloadActiveAndAnalyze(username, err.tabId);
     } catch (err2) {
       console.warn("[Chess Analyzer] couldn't analyze active game:", (err2 && err2.message) || err.message);
-      onFail(err2 || err); return false;
+      onFail(err2 || err); return { ok: false, code: (err2 || err).code, error: (err2 || err).message };
     }
   }
-  return true;
+  return { ok: true };
 }
 
 // Stash the failure reason so the popup can surface it (with the paste box open) next time it opens.

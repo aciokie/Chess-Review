@@ -2,6 +2,7 @@
 // (shortcut): find the game from the active chess.com tab and open the analysis page.
 
 import { findGameById, gameMeta, parseFlip, parseGameId } from "./chesscom.js";
+import { computerGame, computerGameError } from "./lib/computer-game.js";
 import { parseLichessGameId, parseLichessFlip, fetchGamePgn as fetchLichessPgn } from "./lichess.js";
 import { browserAPI } from "./browser-compat.js";
 import { canonicalGameId } from "./gameid.js";
@@ -122,6 +123,24 @@ async function loadTabGamePayload(tab, username, signal, { remember = true } = {
   // the full PGN directly from a game id — no username/archive search needed.
   const isLichess = (info && info.site === "lichess") || /:\/\/(www\.)?lichess\.org\//i.test(tab.url || "");
   if (isLichess) return analyzeLichessTab(info, tab.url || "");
+
+  // A finished Chess.com BOT game has no public archive entry and may never get a numeric id: its
+  // PGN is rebuilt LOCALLY from the page's own main-line move list (content.js reports
+  // info.computerGame). Only the current page's id is trusted — a rematch's stale tab URL, or a
+  // page whose game id disagrees with the URL, is refused rather than reloaded or looked up.
+  const pageUrl = (info && info.url) || tab.url;
+  const pageGame = parseGameId(String(pageUrl || "").split(/[?#]/, 1)[0]);
+  if (pageGame?.type === "computer" || (info && info.gameType === "computer") ||
+      /^https:\/\/(?:www\.)?chess\.com\/(?:game|play)\/computer\/?(?:[?#]|$)/i.test(pageUrl || "")) {
+    const id = pageGame?.id;
+    if ((pageGame && pageGame.type !== "computer") || ((info && info.gameId) && info.gameId !== id)) throw computerGameError();
+    const game = computerGame(info, id);
+    const meta = { ...gameMeta(game), flip: parseFlip(pageUrl) ?? (info && info.flip != null ? info.flip : null) };
+    if (id) meta.gameId = "computer:" + id;
+    const perspective = cleanPerspective(info.perspective);
+    if (perspective) meta.perspective = perspective;
+    return { pgn: game.pgn, meta, source: "active-tab" };
+  }
 
   // Game id: prefer the content script's real-time location.pathname (authoritative for SPA navigation
   // where tab.url may lag behind history.pushState), then fall back to the tab URL. The content script

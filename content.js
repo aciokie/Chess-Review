@@ -417,9 +417,51 @@ function resetFreeReviewButton(btn, label) {
 }
 
 // What the post-game preview needs: which game this page shows, and whose side is at the bottom.
+// A finished BOT game is keyed under its own prefix ("chesscom:computer:<id>") so a preview never
+// collides with a live-game id and the background knows the moves must come from the page.
 function reviewPreviewContext() {
   const parsed = parseGameId(location.pathname);
-  return { key: parsed ? "chesscom:" + parsed.id : null, flip: detectFlip() };
+  if (!parsed) return { key: null, flip: detectFlip() };
+  const prefix = parsed.type === "computer" ? "chesscom:computer:" : "chesscom:";
+  return { key: prefix + parsed.id, flip: detectFlip() };
+}
+
+// A game against a bot can finish before Chess.com assigns it a numeric ID.
+// Only inspect the main line of a completed score sheet, never a variation,
+// suggested line, clock or an unrelated board elsewhere on the page.
+function computerScoreSheet(parsed) {
+  const root = document.querySelector("#board-layout-sidebar, .sidebar-content") || document;
+  const listSelector = "wc-simple-move-list, wc-move-list, .move-list-component, .move-list";
+  const results = root.querySelectorAll(`:is(${listSelector}) .game-result`);
+  if (results.length !== 1) return null;
+  const list = results[0].closest(listSelector);
+  const result = results[0].textContent.replace(/\s/g, "").replace(/[–−]/g, "-").replace(/½/g, "1/2");
+  if (!/^(1-0|0-1|1\/2-1\/2)$/.test(result)) return null;
+  for (const link of document.querySelectorAll(".game-over-modal-shell-buttons a[href], .game-review-buttons-component a[href]")) {
+    const target = parseGameId(link.pathname);
+    if (target && (target.type !== "computer" || parsed && target.id !== parsed.id)) return null;
+  }
+  const nodes = list.querySelectorAll(".main-line-ply, .main-line-row > .node");
+  if (!nodes.length || nodes.length > 1024) return null;
+  const moves = [];
+  for (const node of nodes) {
+    const i = moves.length, row = node.closest("[data-whole-move-number]");
+    if (row && Number(row.dataset.wholeMoveNumber) !== Math.floor(i / 2) + 1 ||
+        node.classList.contains(i % 2 ? "white-move" : "black-move") ||
+        node.dataset.node && node.dataset.node !== "0-" + i) return null;
+    const label = node.querySelector(".node-highlight-content") || node;
+    // Figurine notation can render the piece with a CSS icon instead of text.
+    const token = label.cloneNode(true);
+    for (const icon of token.querySelectorAll("[data-figurine]")) icon.replaceWith(icon.dataset.figurine);
+    const san = token.textContent.replace(/\s/g, "");
+    if (!san || san.length > 16) return null;
+    moves.push(san);
+  }
+  function player(seat) {
+    const block = document.querySelector(".player-" + seat + ", .board-layout-" + seat);
+    return block?.querySelector("[class*='username'], [data-test-element='user-tagline-username']")?.textContent.trim().slice(0, 80);
+  }
+  return { moves, result, top: player("top"), bottom: player("bottom") };
 }
 
 // Appearance and placement-specific sizing come from the extension's content-button.css.
@@ -460,7 +502,17 @@ function buildReviewButton(placement, mt = 14, mb = 3) {
     try {
       // After an extension reload the old content script loses its context — sendMessage throws
       // (Chrome) or rejects (Firefox), depending on when the context is invalidated.
-      browserAPI.runtime.sendMessage({ type: "freeGameReview" }).catch(() => {
+      browserAPI.runtime.sendMessage({ type: "freeGameReview" }).then((result) => {
+        // Only an explicit, expected failure changes the cue: a bot game whose page does not expose
+        // a usable move list gets its reason on the button instead of a silent reset. A missing or
+        // ok result leaves the five-second reset to run — the busy cue is the feedback either way.
+        if (result && result.ok === false && result.code === "COMPUTER_GAME") {
+          clearTimeout(resetTimer);
+          btn.disabled = false;
+          setReviewLabel(label, "Couldn't open review — retry");
+          globalThis.ChessReviewButtonPreview?.setTitle?.(btn, result.error);
+        }
+      }).catch(() => {
         clearTimeout(resetTimer);
         btn.disabled = false;
         setReviewLabel(label, "Reload the page ↻");
@@ -611,11 +663,15 @@ function injectPanelReviewButton(container) {
 browserAPI.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === "getGameInfo") {
     const parsed = parseGameId(location.pathname);
+    // A bot game's URL may carry no numeric id at all (/play/computer), so the page itself is the
+    // only source: report its main-line score sheet when this is a computer page.
+    const computer = parsed?.type === "computer" || /^\/(?:game|play)\/computer\/?$/i.test(location.pathname);
     sendResponse({
       ok: true,
       url: location.href,
       gameId: parsed?.id || null,
-      gameType: parsed?.type || null,
+      gameType: computer ? "computer" : parsed?.type || null,
+      ...(computer ? { computerGame: computerScoreSheet(parsed) } : {}),
       username: detectUsername(), // POV/bottom player (or null) — kept for back-compat
       usernames: detectUsernames(), // every readable player, best → worst archive to search
       countries: detectCountries(), // { usernameLower: countryId } scraped from the player flags

@@ -20,6 +20,9 @@ extension against it.
 - **Game fetches.** Opening a review, the recent-games list, the archive and the profile each fetch
   from `chess.com` / `lichess.org` (the public game/ndjson endpoints) for the account or game you
   asked about. This is the same traffic the sites themselves serve to your browser.
+- **Finished Chess.com bot games** are the exception: their moves and result are read from the page
+  you already have open and the PGN is rebuilt locally, so reviewing one needs **no** lookup request.
+  The Share dialog is never read.
 - **Share links.** A shared review or profile is a URL fragment carrying only what you chose to
   share: a game's PGN + minimal metadata, or a profile's *trimmed* report (counts, ratings series,
   openings, opponents, habits — **no PGNs, no library, no identity beyond the public username**).
