@@ -49,3 +49,21 @@ test('totals and share bars update in place while analysing', t => {
   const blunder = doc.querySelector('.qbreak-row[data-quality-cat="blunder"]');
   assert.equal(blunder.style.getPropertyValue('--share-right'), '100%');
 });
+
+// Upstream 514c0a61: at one analysis line Great cannot be detected, so the Quality page's Great row
+// is the action that enables two lines instead of an empty counter.
+test('at one analysis line the Great row enables two lines instead of showing zeroes', async t => {
+  const a = quality(t);
+  a.state.settings.classifyLines = 1;
+  a.call('renderStats');
+  const doc = a.dom.window.document;
+  const row = doc.querySelector('.qbreak-row[data-quality-cat="great"]');
+  assert.equal(row.tagName, 'BUTTON', 'the unavailable Great row is a button');
+  assert.ok(row.classList.contains('unavailable'));
+  assert.equal(row.textContent.includes('—'), true, 'dashes stand in for the unavailable counts');
+  row.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(a.state.settings.classifyLines, 2, 'clicking enables the runner-up line');
+  const after = doc.querySelector('.qbreak-row[data-quality-cat="great"]');
+  assert.notEqual(after.tagName, 'BUTTON', 'the row is a counter again once two lines are on');
+});

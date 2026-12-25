@@ -5440,6 +5440,12 @@ function setCategoryName(cls, value) {
   });
   renderMoves(); buildBoard(); renderReview();
 }
+// Great detection needs a runner-up line; at one line the Quality page offers to enable it rather
+// than showing an empty counter (upstream 514c0a61).
+const GREAT_LINES_HINT = 'Click to add a second analysis line and detect Great moves.';
+function greatUnavailable(cls) {
+  return cls === "great" && S.settings.classifyLines === 1;
+}
 function categoryLabel(cls) {
   const label = el("button", {
     type: "button", class: "qlabel", "data-category": cls,
@@ -5638,6 +5644,21 @@ function renderStats() {
 
   const rows = {};
   const qrows = list.map((k) => {
+    // At one analysis line Great cannot be detected (it needs a runner-up line), so the row is the
+    // action that enables two lines instead of an empty counter (upstream 514c0a61). It is kept out
+    // of statsRefs: there are no live counters to update in place.
+    if (greatUnavailable(k)) {
+      return el("button", {
+        type: "button", class: "qbreak-row unavailable", "data-quality-cat": k,
+        style: { "--quality-color": QUALITY[k].color },
+        title: GREAT_LINES_HINT, "aria-description": GREAT_LINES_HINT,
+        onclick: async () => { await setSetting("classifyLines", 2); renderStats(); },
+      },
+        el("span", { class: "ct left", "aria-hidden": "true" }, "—"),
+        categoryLabel(k),
+        el("span", { class: "ct", "aria-hidden": "true" }, "—"),
+      );
+    }
     const cMe = S.counts[S.meSide][k] || 0, cOp = S.counts[opSide][k] || 0;
     const meCt = el("span", { class: "ct left " + (cMe ? "" : "zero"), onclick: () => jumpToCategory(S.meSide, k) }, cMe);
     const opCt = el("span", { class: "ct " + (cOp ? "" : "zero"), onclick: () => jumpToCategory(opSide, k) }, cOp);
