@@ -3287,10 +3287,10 @@ function refreshBoardAnnotations() {
 /* ---------------- Best-move arrow ----------------
    Coordinate space: an 8×8 SVG over the board. The arrow starts near the outgoing
    edge of its origin square so its tail does not cover the piece. Respects S.flipped. */
-function arrowXY(sq) {
+function arrowXY(sq, flipped = S.flipped) {
   const f = sq.charCodeAt(0) - 97;          // a..h -> 0..7
   const r = parseInt(sq.slice(1), 10) - 1;  // 1..8 -> 0..7
-  return S.flipped
+  return flipped
     ? { x: (7 - f) + 0.5, y: r + 0.5 }      // black at the bottom
     : { x: f + 0.5, y: (7 - r) + 0.5 };     // white at the bottom
 }
@@ -4887,7 +4887,7 @@ function renderCoachAvatar() {
     if (mod) mod.hidden = true;
     return;
   }
-  if (mod) mod.hidden = false;
+  if (mod) mod.hidden = sectionHidesReview();
   bindCoachPointer();                           // the portrait reacts to presses and follows the pointer
   if (id === _coachId && _coachFrame) return;   // same coach already mounted → keep it (no fl/reset)
   resetCoachAnimation();
@@ -6036,7 +6036,7 @@ function renderGraph() {
   const mod = UI.graph.closest(".mod");
   // hidden, not just emptied, so the layout closes the gap - except while the end-of-game choice is
   // waiting there, which must stay reachable however the graph itself is configured.
-  if (mod) mod.hidden = !(show || liveFinishPending());
+  if (mod) mod.hidden = sectionHidesReview() || !(show || liveFinishPending());
   if (!show) { UI.graph.replaceChildren(); return; }
   const restoreFocus = document.activeElement === UI.graphRefs?.chart;
   const design = graphDesign();
@@ -9779,8 +9779,11 @@ function syncSectionRail({animate = true} = {}) {
   sectionRail.set(currentSection(), {animate});
   scheduleSectionRail();
 }
-// Hide/show the modules for a section. The profile hides everything too (the workspace fades the
-// review chrome out itself); the playstyle mount only shows for its own section.
+// The review's panels give way to another section (Playstyle). Renders that run meanwhile (a batch
+// still analysing, say) must not put their module back on top of it. The profile is not one of these:
+// its workspace fades the review out itself and needs the panels in place to measure them.
+function sectionHidesReview() { return S.section !== "review" && !profileOwnsBoard(); }
+// Hide/show the modules for a section; the playstyle mount only shows for its own section.
 function applySectionVisibility(section) {
   const showReview = section === "review";
   for (const mod of UI.canvas.querySelectorAll(".mod")) {
@@ -9789,16 +9792,26 @@ function applySectionVisibility(section) {
     mod.hidden = !showReview;
   }
   UI.sectionRail.hidden = false;   // rail always visible
-  UI.playstyle.hidden = showReview || section === "profile";
+  UI.playstyle.hidden = showReview;
   if (section === "playstyle") renderPlaystyle();
+  // The coach (when Off) and the graph (when not shown) keep their own modules hidden.
+  if (showReview) { renderCoachAvatar(); renderGraph(); }
 }
 function selectSection(section, { shared = null } = {}) {
+  // Choosing another section cancels a profile that is still loading.
+  if (section !== "profile") profileRequest++;
   if (section === currentSection() && !shared) { sectionRail?.acknowledge(section); return; }
   // "profile" is a view, not a persisted section: S.section keeps whatever was underneath so
-  // closing the profile lands back on it.
-  if (section !== "profile") S.section = section;
-  applySectionVisibility(section);
-  if (section === "profile") void openProfile({ shared });
+  // closing the profile lands back on it. Nothing is hidden until the workspace really opens, so a
+  // refused or failed open leaves the page as it was.
+  if (section === "profile") {
+    void openProfile({ shared });
+  } else {
+    S.section = section;
+    // The open profile hands the board back first (its onClose applies the chosen section).
+    if (profileOwnsBoard()) profileWorkspace.close({ handoff: true });
+    applySectionVisibility(section);
+  }
   syncSectionRail();
 }
 
@@ -9810,13 +9823,14 @@ function selectSection(section, { shared = null } = {}) {
    behaviour, and only while `profileOwnsBoard()` is true. */
 let profileWorkspace = null;
 let openingProfile = false;
+let profileRequest = 0;
 function profileOwnsBoard() { return !!profileWorkspace && !profileWorkspace.closed; }
 // The profile board's hint arrow, in the review's own arrow geometry (puzzle-move-arrow.js appends
-// the returned node into an 8x8 viewBox). The fork's arrowXY reads S.flipped — the same orientation
-// the profile board is opened with.
-function profileBestArrow(from, to) {
+// the returned node into an 8x8 viewBox). The profile board turns itself for each game or puzzle it
+// shows, so the arrow follows the orientation it is handed, never the review board's.
+function profileBestArrow(from, to, flipped) {
   const color = /^#[0-9a-f]{6}$/i.test(S.settings.bestArrowColor || "") ? S.settings.bestArrowColor : ARROW_COLOR;
-  const { shaft, head } = arrowBuild(arrowWaypoints(arrowXY(from), arrowXY(to)), S.settings.arrowHead, S.settings.arrowHead * 0.7);
+  const { shaft, head } = arrowBuild(arrowWaypoints(arrowXY(from, flipped), arrowXY(to, flipped)), S.settings.arrowHead, S.settings.arrowHead * 0.7);
   return arrowNode(shaft, head, color);
 }
 // Who could this profile be about? Signed-in and remembered accounts for the site first, then the
@@ -9841,10 +9855,11 @@ async function openProfile({shared = null} = {}) {
   }
   learningAnnouncement?.close();
   openingProfile = true;
+  const request = profileRequest;
   let StoryWorkspace;
   try { ({StoryWorkspace} = await loadProfileStory()); }
   catch (error) { console.warn(error); toast("The player profile could not load. Try again."); openingProfile = false; return; }
-  if (profileWorkspace) { openingProfile = false; return; }
+  if (profileWorkspace || request !== profileRequest) { openingProfile = false; return; }
   pauseBackgroundAnalysis();
   closePromotionPicker();
   if (S.autoTimer) { clearInterval(S.autoTimer); S.autoTimer = null; renderControls(); }
@@ -9852,6 +9867,8 @@ async function openProfile({shared = null} = {}) {
   UI.settings.hidden = true;
   const site = shared?.site || (S.meta?.url && /lichess\.org/i.test(S.meta.url) ? "lichess" : "chesscom");
   const identity = await profileIdentity(site);
+  if (request !== profileRequest) { openingProfile = false; return; }
+  applySectionVisibility("review");   // the workspace measures the panels before fading them out
   const flag = (code) => code
     ? el("img", { class: "avatar avatar-flag", src: _url(`flags/${code}.svg`), alt: countryNameForId(code) || "", draggable: "false" })
     : null;
