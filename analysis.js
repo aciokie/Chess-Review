@@ -2007,7 +2007,8 @@ function classifyLine(state) {
   for (let i = 1; i <= N; i++) {
     try {
       const chess = new Chess(state.positions[i - 1].fen);
-      state.motifs[i] = detectMotifs(chess, state.positions[i].from, state.positions[i].to, state.positions[i].color);
+      const { from, to, color, promotion } = state.positions[i];
+      state.motifs[i] = detectMotifs(chess, from, to, color, promotion);
     } catch { state.motifs[i] = []; }
   }
   // Opening name: prefer the book's clean name over the chess.com header's ECOUrl slug.

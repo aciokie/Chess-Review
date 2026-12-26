@@ -106,3 +106,24 @@ test('an illegal or stale move degrades to position-only motifs instead of throw
   // The rook pin on e4 is a board fact, so it must still be reported.
   assert.ok(one(motifs, 'pin'));
 });
+
+const motifTypes = (fen, from, to, promotion) => {
+  const chess = new Chess(fen);
+  return detectMotifs(chess, from, to, chess.turn(), promotion).map((m) => m.type);
+};
+
+test('a capture the opponent cannot legally play is not a sacrifice', () => {
+  // Qxf7+: only the king attacks f7, and the c4 bishop defends it.
+  assert.ok(!motifTypes('r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5', 'f7').includes('sacrifice'));
+  // Without the bishop the king really can take the queen.
+  assert.ok(motifTypes('r1bqkb1r/pppp1ppp/2n2n2/4p2Q/4P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5', 'f7').includes('sacrifice'));
+});
+
+test('the rook that castles is not reported as a discovered attack', () => {
+  assert.ok(!motifTypes('4k3/5p2/8/8/8/8/8/4K2R w K - 0 1', 'e1', 'g1').includes('discovered-attack'));
+});
+
+test('a promotion is read on the board it produces', () => {
+  // a8=Q attacks both the h8 rook and the a2 knight.
+  assert.ok(motifTypes('7r/P6k/8/8/8/8/n7/4K3 w - - 0 1', 'a7', 'a8', 'q').includes('fork'));
+});
