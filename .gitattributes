@@ -13,3 +13,6 @@ native/host/*.exe binary
 # Without this, core.autocrlf checks them out as CRLF on Windows and reproduce-public.mjs fails.
 tools/calibration/public/*.json text eol=lf
 fonts/*.ttf binary
+# research/data-policy.mjs pins these by sha256 over their LF bytes.
+tools/calibration/sf19-cohort.json text eol=lf
+tools/calibration-experiments/dataset-lock.json text eol=lf

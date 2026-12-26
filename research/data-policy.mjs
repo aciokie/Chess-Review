@@ -29,8 +29,8 @@ export const PURPOSES = new Set(['inspect', 'collect', 'analyze', 'fit', 'valida
 // is measured against, the validation-dataset lock, and the public manifest itself (which the next
 // layer then trusts to pin every published file).
 export const APPROVED_EVIDENCE = {
-  'tools/calibration/sf19-cohort.json': '67dde59c41822f5b6faa6feb720b24123b9c040a11e35cf0ca5fd47b6016843a',
-  'tools/calibration-experiments/dataset-lock.json': '22373a6f6c6cd355b5fd65f15d033d9b42fb818fc00f67afc1c860c426368070',
+  'tools/calibration/sf19-cohort.json': '3bf9d9354c85f1ef3fa36458fae96129c50045b5a2068db9092291e865d30673',
+  'tools/calibration-experiments/dataset-lock.json': 'c64d8fc8cdfea73cf7ef2236de9cb95dd154a2e637a2ee9843338604bce87484',
   'tools/calibration/public/manifest.json': '26c294dc6e4ac0fc4c8f35dcb5db88c02c142e8c43c95e9f093842858bfadc4f',
 };
 
