@@ -9077,7 +9077,9 @@ function myResult() {
 function gameType() {
   const tc = (S.meta && S.meta.timeClass) || "";
   if (tc) return tc.charAt(0).toUpperCase() + tc.slice(1);
-  const base = parseInt((S.headers.TimeControl || "").toString().split("+")[0], 10);
+  const control = (S.headers.TimeControl || "").toString();
+  if (control.includes("/")) return "Daily";   // correspondence: "1/86400" is one move per day
+  const base = parseInt(control.split("+")[0], 10);
   if (!isNaN(base)) {
     if (base < 180) return "Bullet";
     if (base < 600) return "Blitz";
@@ -9353,7 +9355,9 @@ function blunderProfile(side, positions, classif, motifs, evals) {
     const cls = classif?.[i];
     if (!cls || !ERRORS.has(cls)) continue;
     // Material balance before the move: sum piece values for each side.
-    const beforeCp = evals?.[i - 1]?.cp;
+    // A forced mate has no centipawns: read it as the decisive score it is, not as "equal".
+    const before = evals?.[i - 1];
+    const beforeCp = before ? scoreToCp(before) : null;
     const meAhead = (side === "w" && beforeCp != null && beforeCp > 50)
       || (side === "b" && beforeCp != null && beforeCp < -50);
     const meBehind = (side === "w" && beforeCp != null && beforeCp < -50)
