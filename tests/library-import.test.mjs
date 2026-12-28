@@ -98,6 +98,20 @@ test('range boundaries use UTC and exclude duplicate, unfinished, unrelated and 
   assert.equal(found[0].plies, 4);
 });
 
+test('a date range stops paging at its boundary instead of downloading the whole history', async () => {
+  const now = new Date(Date.UTC(2026, 11, 10));
+  const pages = [
+    [game('a', {date: '2026-12-09T12:00:00.000Z'})],
+    [game('b', {date: '2026-12-05T12:00:00.000Z'}), game('c', {date: '2026-11-01T12:00:00.000Z'})],
+    [game('d', {date: '2026-10-01T12:00:00.000Z'})],
+  ];
+  let loaded = 0;
+  const found = await collectImportGames({account: 'Player', site: 'chesscom', rangeId: 'week', now,
+    createPager: () => ({loadMore: async () => ({games: pages[loaded++], done: loaded === pages.length})})});
+  assert.deepEqual(found.map(row => row.gameId), ['a', 'b']);
+  assert.equal(loaded, 2, 'nothing older than the range is requested');
+});
+
 test('duration estimates reflect the fork SF19 protocols and distinguish fast-estimate depth keys', () => {
   assert.equal(guessWorkerMs({enginePath: 'native19'}), 1100, 'native depth-22 review is about 1–2 min per 80-ply game');
   assert.equal(guessWorkerMs({enginePath: 'sf19full'}), 10000, 'WASM depth-22 review is about 10–20 min per game');
