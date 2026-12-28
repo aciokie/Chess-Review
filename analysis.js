@@ -4160,10 +4160,11 @@ function variationTerminal(v, idx) {
 // is only the positions at the tail, because every earlier one was filled when it was reached; after
 // a reload it is the whole game, so the live accuracy and Elo always cover every move played.
 async function requestLiveAnalysis() {
-  if (!isLiveBoard()) return;
+  const active = () => isLiveBoard() || liveFinishPending();
+  if (!active()) return;
   const token = ++S.liveToken;
   const gen = S.liveGen || 0;
-  const valid = () => token === S.liveToken && gen === (S.liveGen || 0) && isLiveBoard();
+  const valid = () => token === S.liveToken && gen === (S.liveGen || 0) && active();
   const missing = [];
   for (let i = 0; i <= S.total; i++) {
     if (!S.evals[i] || !S.bests[i]) missing.push(i);
@@ -4203,6 +4204,19 @@ async function requestLiveAnalysis() {
     if (S.liveEngine?.dead) { S.liveEngine.terminate(); S.liveEngine = null; }
     renderLive();
   }
+}
+
+// Drop the live scores and search every position of the unreviewed game again.
+function rescoreLiveGame() {
+  S.liveGen = (S.liveGen || 0) + 1;
+  S.evals = new Array(S.total + 1).fill(null);
+  S.bests = new Array(S.total + 1).fill(null);
+  S._sacCache = []; S._forcedCache = []; S._panelCache = null;
+  S.liveError = null;
+  S.analyzing = false;
+  computeDerived();
+  renderLive();
+  return requestLiveAnalysis();
 }
 
 function renderLive() {
@@ -10117,6 +10131,11 @@ function requestProgress(gen) {
 }
 async function startAnalysis() {
   if (S.meta?.explore) { await requestLiveEval(); return; }
+  // A live game that has not been sent to review is scored move by move, never by the batch: the
+  // batch would mark it analyzed and save it, and the player has not asked for that. A settings
+  // change and a tab reload both arrive here.
+  if (S.meta?.live === true && S.meta.liveReviewed !== true) { await rescoreLiveGame(); return; }
+  exitPractice();              // practice grades against the results this run is about to replace
   const runPgn = S.pgn, runStarted = performance.now();
   stopPanelPrecalculation();   // a new batch owns the CPU; warming resumes when the review finishes
   const gen = ++S.batchGen;

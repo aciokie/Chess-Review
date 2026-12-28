@@ -369,3 +369,37 @@ test('a live tab reload resumes the game in progress, a new tab starts a fresh o
   assert.equal(b.call('buildPositions', fresh.pgn).length, 1);
   assert.equal(fresh.meta.live, true);
 });
+
+test('changing an engine setting mid-game re-scores the live board and never reviews or saves it', async t => {
+  const a = liveBoard(t);
+  const S = a.state;
+  a.call('applyUserMove', 'e2', 'e4', false); await settle();
+  let batch = 0;
+  a.replace('createEngine', async () => { batch++; return fakeEngine(); });
+  S.liveEngine = fakeEngine(async () => ({ score: { cp: 77 }, bestmove: 'e7e5', lines: [] }));
+  await a.call('startAnalysis');   // what a settings change schedules
+  await settle();
+  assert.equal(batch, 0, 'no review workers are started for a game in progress');
+  assert.equal(S.analyzing, false);
+  assert.equal(S.evals[0]?.cp, 77, 'every position is searched again with the new settings');
+  assert.equal(S.evals.length, S.total + 1);
+  assert.equal((a.store.library || []).length, 0);
+  assert.equal(a.call('isLiveBoard'), true);
+});
+
+test('reloading a finished live game waits on the board instead of starting the review', async t => {
+  const a = liveBoard(t);
+  const S = a.state;
+  a.call('applyUserMove', 'e2', 'e4', false); await settle();
+  a.call('resignLive', 'b');
+  let batch = 0;
+  a.replace('createEngine', async () => { batch++; return fakeEngine(); });
+  a.replace('ensureLiveEngine', async () => fakeEngine(async () => ({ score: { cp: 20 }, bestmove: 'e7e5', lines: [] })));
+  await a.call('applyGame', { pgn: S.pgn, meta: { ...S.meta }, source: 'live' });
+  await settle();
+  assert.equal(batch, 0, 'the review is still the player’s choice');
+  assert.equal(S.analyzing, false);
+  assert.equal((a.store.library || []).length, 0);
+  assert.equal(S.evals[S.total]?.cp, -20, 'the board is scored again, move by move');
+  assert.ok(a.dom.window.document.querySelector('#graphFoot .gf-btn'), 'the review button is still offered');
+});
