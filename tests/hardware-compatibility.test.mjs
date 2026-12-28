@@ -166,3 +166,32 @@ test('an engine that cannot be replaced still stops the review with the honest m
   assert.equal(S.analyzing, false);
   assert.match(S.analysisError, /engine stopped responding/);
 });
+
+test('a review that has been declared failed stops searching in its other workers', async (t) => {
+  const a = app(t), S = loadGame(a, '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6');
+  quietReview(a);
+  Object.defineProperty(a.context.navigator, 'hardwareConcurrency', { value: 8, configurable: true });
+  S.settings.engineWorkers = 2;
+  let created = 0, searchesAfterStop = 0, stopped = false;
+  const waiting = [];
+  a.replace('createEngine', async () => {
+    const id = ++created;
+    // Engine 2 is busy on its position until it is torn down; every other engine dies at once.
+    const engine = fakeEngine(async () => {
+      if (stopped) searchesAfterStop++;
+      if (id !== 2) throw Error('native engine search timed out');
+      return new Promise((resolve, reject) => waiting.push(reject));
+    });
+    const terminate = engine.terminate.bind(engine);
+    engine.terminate = () => { terminate(); if (id === 2) waiting.splice(0).forEach((reject) => reject(Error('terminated'))); };
+    return Object.assign(engine, { buildKey: 'nnue' });
+  });
+  a.replace('saveToLibrary', () => { throw Error('a stopped review must not be saved'); });
+  await a.call('startAnalysis');
+  assert.match(S.analysisError, /crashed on position/);
+  stopped = true;
+  const before = created;
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  assert.equal(created, before, 'no replacement engine is started for a failed review');
+  assert.equal(searchesAfterStop, 0);
+});

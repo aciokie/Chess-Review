@@ -9485,8 +9485,13 @@ function saveToLibrary() {
     return persistReviewSnapshot(snapshot);
   } catch (e) { console.warn("library save failed", e); }
 }
+// Loading a saved game takes a moment, and only the last one asked for may open. _gameGeneration
+// counts the games actually applied, so anything else that opens a game also supersedes a pending one.
+let _openRequest = 0, _gameGeneration = 0;
 async function openLibraryGame(rec) {
+  const request = ++_openRequest;           // also cancels a pending open when the current game is picked
   if (rec.id === currentGameId()) return;   // already open
+  const generation = _gameGeneration;
   // PGNs are kept separately in IndexedDB; list rows stay compact and reopen fetches one game by id.
   const storedRecord = await libraryRepository().get(rec.id).catch(() => null);
   rec = storedRecord || rec;
@@ -9498,6 +9503,7 @@ async function openLibraryGame(rec) {
   // the Progress page does (lib/library-seat.js): a record saved from the opponent's seat opens facing
   // the tracked account, and everything else reproduces the exact perspective it was saved with.
   const flip = libraryFlip(rec, S.username);
+  if (request !== _openRequest || generation !== _gameGeneration) return;
   applyGame({ pgn: rec.pgn, ownerStatus: rec.ownerStatus, ownerSource: rec.ownerSource,
     meta: { ...(rec.meta || {}), flip }, source: "library", analysis });
 }
@@ -10224,7 +10230,10 @@ async function startAnalysis() {
     return `${S.activeEngineBuild || S.settings.enginePath}|d${S.settings.engineDepth}|s${S.settings.engineSkill}|${S.positions[i].fen}|${hist.moves.join("")}`;
   };
   let nextIdx = 0, contig = -1;
-  const stillCurrent = () => gen === S.batchGen && currentGameId() === batchGameId;
+  // Set once one worker gives up: the others must not go on searching (or rebuilding engines) for a
+  // review that has already been declared failed.
+  let aborted = false;
+  const stillCurrent = () => !aborted && gen === S.batchGen && currentGameId() === batchGameId;
   // One whole position on ONE engine. Separate from the queue so a position whose engine died can be
   // re-run on a replacement without touching the bookkeeping above. Returns null if this batch (or
   // game) was superseded while it ran.
@@ -10308,9 +10317,9 @@ async function startAnalysis() {
           if (!stillCurrent()) return;
           const deaths = (deathsAt.get(i) || 0) + 1;
           deathsAt.set(i, deaths);
-          if (deaths >= 2) { try { error.poisonedPosition = i; } catch {} throw error; }
+          if (deaths >= 2) { aborted = true; try { error.poisonedPosition = i; } catch {} throw error; }
           const fresh = await rebuildEngine(eng, error);
-          if (!fresh) throw error;   // no rebuild left → the batch reports the failure as before
+          if (!fresh) { aborted = true; throw error; }   // no rebuild left → the batch reports the failure
           eng = fresh;
         }
       }
@@ -10535,6 +10544,7 @@ function showBlankWorkspace() {
   renderAll();
 }
 async function applyGame(payload) {
+  const generation = ++_gameGeneration;
   movePreview.cancel();
   reviewEffects.clear();
   libraryImport?.gameReset();
@@ -10637,6 +10647,7 @@ async function applyGame(payload) {
   let saved = payload.analysis;
   if (saved == null && !("analysis" in payload)) {
     try { const k = analysisCacheKey(currentGameId()); const s = await browserAPI.storage.local.get(k); saved = s[k] || null; } catch {}
+    if (generation !== _gameGeneration) return;   // another game opened while the cache was read
   }
   const restored = canRestoreAnalysis(saved);
   // The reveal guard reads this: a restored review opens with its full results, never a
