@@ -1,16 +1,21 @@
-// Resumable driver for regenerating the SF19 rating evidence at a new search budget.
+// Resumable driver for regenerating the rating evidence of one (engine, depth) calibration cell.
 //
-// The evidence behind context.sf19 and movesOnly.sf19 comes from ~85k engine searches with the
-// pinned SF19 Lite WASM (tools/calibration-experiments/analyze-games.mjs, cold single-thread Hash 32
-// searches). That is hours of CPU, so this driver makes the work chunked and restart-safe:
+// Each per-depth model's evidence comes from ~79k engine searches of the frozen cohort with the
+// pinned engine (tools/calibration-experiments/analyze-games.mjs, cold single-thread Hash 32
+// searches). That is hours of CPU, so this driver makes the work chunked and restart-safe. The cell
+// is chosen with --engine sf18|sf19lite|sf19full and --depth N; with neither, it stays the
+// documented SF19-Lite depth-22 recipe (calibration-runs/sf19-d22) that research/study.mjs drives:
 //
 //   node tools/calibration/sf19-run.mjs prepare      # dataset + cohort ids from the bundled data
 //   node tools/calibration/sf19-run.mjs status      # coverage, rate and remaining time
 //   node tools/calibration/sf19-run.mjs run --minutes 40   # one bounded chunk (repeatable)
 //   node tools/calibration/sf19-run.mjs build       # evidence file (requires full coverage)
+//   node tools/calibration/sf19-run.mjs run --engine sf18 --depth 16 --minutes 40   # any cell
 //
-// Every search is written and fsynced by analyze-games before the next one starts, so a killed chunk
-// only loses the search in flight. `run` bounds its child with --deadline and, as a backstop, a hard
+// Every search is appended to the cache immediately and disk-synced in batches (every ~500 rows or
+// ~5 s, plus once on stop), so a process kill loses nothing (the OS page cache holds the rows) and a
+// power loss re-searches at most the last batch on resume. `run` bounds its child with --deadline
+// and, as a backstop, a hard
 // kill past the deadline - it never returns while the child could keep running. The JSONL cache is
 // re-walked from the start on every chunk (cheap RAM lookups) which is also why chunks are bounded
 // by time rather than --max-new-games: that option counts re-walked games with a JSONL cache.
@@ -24,20 +29,47 @@ import { hash, save } from './io.mjs';
 import { gamePlies, indexCache, buildSf19Evidence, verifySf19Evidence, SF19_COHORT_SCHEMA } from './sf19-evidence.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-export const RUN_DIR = path.join(ROOT, 'calibration-runs', 'sf19-d22');
-const DATASET_DIR = path.join(RUN_DIR, 'dataset');
-const CACHE_DIR = path.join(RUN_DIR, 'cache');
-const IDS_FILE = path.join(RUN_DIR, 'cohort-ids.json');
-const STATUS_FILE = path.join(RUN_DIR, 'status.json');
 const COHORT_FILE = path.join(ROOT, 'tools', 'calibration', 'sf19-cohort.json');
 const DATASET_GZ = path.join(ROOT, 'tools', 'calibration', 'public', 'dataset.json.gz');
-export const ENGINE = 'engine/stockfish-19-lite-single.js';
-export const DEPTH = 22;
 export const WORKERS = 4;
-// The published evidence's 20k-node searches, deduplicated by position: the cache keys on
-// (history, played), so games share identical openings. Undeduplicated lookups were 84,148
-// (52,239 best + 31,909 restricted); the distinct searches were 48,535 best + 30,407 restricted.
-// The depth-22 top rate moves the restricted subtotal a little; the best subtotal is exact.
+// Bundled engine path per short name. The runner is parameterised by an (engine, depth) CELL so the
+// same resumable driver collects every per-depth model's evidence; with no --engine/--depth it stays
+// the documented SF19-Lite depth-22 recipe that research/study.mjs drives.
+const ENGINE_PATHS = {
+  sf18: 'engine/stockfish-nnue.js',
+  sf19lite: 'engine/stockfish-19-lite-single.js',
+  sf19full: 'engine/stockfish-19-single.js',
+};
+// Cell state, set by selectCell(). The SF19-Lite depth-22 cell keeps its historical directory name
+// (calibration-runs/sf19-d22) so the documented recipe and any existing cache stay put; every other
+// cell uses <engine>-d<depth>.
+const CELL = { short: 'sf19lite', depth: 22, name: 'sf19-d22', engine: ENGINE_PATHS.sf19lite };
+export let RUN_DIR = path.join(ROOT, 'calibration-runs', CELL.name);
+let DATASET_DIR = path.join(RUN_DIR, 'dataset');
+let CACHE_DIR = path.join(RUN_DIR, 'cache');
+let IDS_FILE = path.join(RUN_DIR, 'cohort-ids.json');
+let STATUS_FILE = path.join(RUN_DIR, 'status.json');
+export let ENGINE = CELL.engine;
+export let DEPTH = CELL.depth;
+/** Point every path/engine/depth at one (engine, depth) cell. Defaults to the SF19-Lite d22 recipe. */
+export function selectCell(short = 'sf19lite', depth = 22) {
+  const engine = ENGINE_PATHS[short];
+  if (!engine) throw Error(`Unknown engine '${short}'; expected sf18, sf19lite or sf19full`);
+  if (!Number.isInteger(depth) || depth < 1 || depth > 40) throw Error(`Depth must be an integer 1-40, got ${depth}`);
+  CELL.short = short; CELL.depth = depth; CELL.engine = engine;
+  CELL.name = short === 'sf19lite' && depth === 22 ? 'sf19-d22' : `${short}-d${depth}`;
+  RUN_DIR = path.join(ROOT, 'calibration-runs', CELL.name);
+  DATASET_DIR = path.join(RUN_DIR, 'dataset');
+  CACHE_DIR = path.join(RUN_DIR, 'cache');
+  IDS_FILE = path.join(RUN_DIR, 'cohort-ids.json');
+  STATUS_FILE = path.join(RUN_DIR, 'status.json');
+  ENGINE = engine; DEPTH = depth;
+  return { ...CELL };
+}
+// Reference search totals, calibrated on the SF19-Lite depth-22 cell: the distinct-best subtotal is
+// a cohort property (every engine searches the same positions, so 48,535 holds for any cell); the
+// restricted subtotal moves with each engine's top rate, so for other cells it is only an
+// approximation. The authoritative completeness gate is `missing === 0` in status(), never these.
 export const REFERENCE_BEST_SEARCHES = 48535;
 export const REFERENCE_RESTRICTED_SEARCHES = 30407;
 export const REFERENCE_SEARCHES = REFERENCE_BEST_SEARCHES + REFERENCE_RESTRICTED_SEARCHES;
@@ -237,12 +269,14 @@ export async function build({ out = path.join(RUN_DIR, 'evidence.json.gz') } = {
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   const option = (name, fallback) => { const index = rest.indexOf('--' + name); return index >= 0 && rest[index + 1] ? rest[index + 1] : fallback; };
+  // Resolve the cell before any command runs; the default keeps the documented SF19-Lite d22 recipe.
+  selectCell(option('engine', 'sf19lite'), Number(option('depth', 22)));
   if (command === 'prepare') await prepare();
   else if (command === 'status') printStatus(await status());
   else if (command === 'run') printStatus(await run({ minutes: Number(option('minutes', 40)), workers: Number(option('workers', WORKERS)) }));
   else if (command === 'build') await build({ out: option('out', path.join(RUN_DIR, 'evidence.json.gz')) });
   else {
-    console.log('usage: node tools/calibration/sf19-run.mjs prepare|status|run [--minutes N] [--workers N]|build [--out file]');
+    console.log('usage: node tools/calibration/sf19-run.mjs prepare|status|run|build [--engine sf18|sf19lite|sf19full] [--depth N] [--minutes N] [--workers N] [--out file]');
     process.exitCode = 2;
   }
 }

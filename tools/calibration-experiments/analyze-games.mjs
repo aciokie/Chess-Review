@@ -55,6 +55,16 @@ async function main() {
   const cache = o.sqlite ? new SearchCache(cacheFile, configHash) : await readCache(cacheFile), pending = new Map();
   const writer = o.sqlite ? null : await open(cacheFile, 'a');
   let writeChain = Promise.resolve();
+  // Durability is batched, not per-search. Every row is appended immediately (a process kill loses
+  // nothing - the OS page cache holds it), but the disk sync runs every SYNC_ROWS rows or SYNC_MS
+  // milliseconds, whichever comes first, plus one final time on stop. The per-search fsync was the
+  // bottleneck itself: serialized across all workers at ~110 ms each it capped throughput near 9
+  // searches/s no matter the worker count. Batching keeps the resumable cache identical (same rows,
+  // keys and search protocol) and only widens the power-loss window to the last batch, which a
+  // resumed chunk re-searches.
+  const SYNC_ROWS = 500, SYNC_MS = 5000;
+  let rowsSinceSync = 0, lastSyncAt = Date.now();
+  const flushSync = async () => { await writer.sync(); rowsSinceSync = 0; lastSyncAt = Date.now(); };
   let newSearches = 0, cacheHits = 0, done = 0, next = 0, totalNodes = 0, assigned = 0, newCompleted = 0;
   const started = performance.now(), cpuBefore = os.cpus().map(c => c.times);
   const engines = Array.from({ length: workers }, () => new Engine(o.engine));
@@ -79,7 +89,10 @@ async function main() {
     const job = (async () => {
       const result = await engine.search(history, played, budget);
       const row = { key, history: history.slice(), played: played || null, ...result };
-      if (!o.sqlite) writeChain = writeChain.then(async () => { await writer.write(JSON.stringify(row) + '\n'); await writer.sync(); });
+      if (!o.sqlite) writeChain = writeChain.then(async () => {
+        await writer.write(JSON.stringify(row) + '\n');
+        if (++rowsSinceSync >= SYNC_ROWS || Date.now() - lastSyncAt >= SYNC_MS) await flushSync();
+      });
       await writeChain; cache.set(key, row); newSearches++;
       totalNodes += Number(/\bnodes (\d+)/.exec(result.finalSearchInfo)?.[1]) || result.nodes;
       return row;
@@ -132,7 +145,7 @@ async function main() {
       projectedHours: newCompleted ? Object.fromEntries([2000, 10000, 20000].map(n => [n, n / newCompleted * elapsedSeconds / 3600])) : null,
       caveat: 'cache reuse and historical game lengths affect projections; not a worker-scaling benchmark' });
   } finally {
-    engines.forEach(e => e.close()); await writeChain; if (writer) await writer.close(); if (o.sqlite) cache.close();
+    engines.forEach(e => e.close()); await writeChain; if (writer) { await writer.sync(); await writer.close(); } if (o.sqlite) cache.close();
     clearTimeout(deadlineTimer); clearTimeout(killTimer);
     process.removeListener('SIGINT', interrupted); process.removeListener('SIGTERM', interrupted);
     process.removeListener('unhandledRejection', swallowStopNoise);

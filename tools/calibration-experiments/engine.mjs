@@ -12,13 +12,18 @@ const SEARCH_TIMEOUT_MS = 45 * 60 * 1000;
 
 export async function engineConfig(enginePath, budget) {
   const loaderSha256 = await hashFile(enginePath), wasmSha256 = await hashFile(enginePath.replace(/\.js$/, '.wasm'));
+  // [majorVersion, loaderSha256, wasmSha256, network, buildLabel]. The SF19 Full net is embedded in
+  // the wasm and has no tracked .nnue filename (the native exe is the same: its checksums.json notes
+  // the network is embedded), so its `network` value is descriptive — the loader/wasm SHA-256 pins
+  // from engine/checksums.json are its real, verified identity.
   const builds = [
-    [18, '2278005057f381491f1c9bb3e44c9f5920b3a00bef9759e33cc6582769a1f1fe', 'a8fbc05ec6920b56d7485826dcb02c5ffd2826bcbf751cf973046f237a9096f1', 'nn-9067e33176e8.nnue'],
-    [19, 'd3344124ab067fb0b90ee77873bb8e9fbf5fc01bc525fe714b0f942581e889e6', '57ac2d72312aba346760e3f173f687a8c211208e97a87268436f7f0e10bb5387', 'nn-61e7af4bb97d.nnue']
+    [18, '2278005057f381491f1c9bb3e44c9f5920b3a00bef9759e33cc6582769a1f1fe', 'a8fbc05ec6920b56d7485826dcb02c5ffd2826bcbf751cf973046f237a9096f1', 'nn-9067e33176e8.nnue', 'stockfish.js lite single-threaded'],
+    [19, 'd3344124ab067fb0b90ee77873bb8e9fbf5fc01bc525fe714b0f942581e889e6', '57ac2d72312aba346760e3f173f687a8c211208e97a87268436f7f0e10bb5387', 'nn-61e7af4bb97d.nnue', 'stockfish.js lite single-threaded'],
+    [19, '72772f8bdd7353e4e24245d946bb831f56bcccf02fa16a779c1b92a6c00e5cc2', '8725c26572762617fd96b2ea83ff130e6640b85815890d682bf8c49db0820721', 'sf19-full-embedded', 'stockfish.js full single-threaded']
   ];
   const build = builds.find(b => b[1] === loaderSha256 && b[2] === wasmSha256);
-  if (!build) throw Error('Unvalidated build/network; only exact bundled SF18/SF19 Lite hashes accepted');
-  return { version: `Stockfish ${build[0]} (identity verified at UCI startup)`, majorVersion: build[0], build: 'stockfish.js lite single-threaded',
+  if (!build) throw Error('Unvalidated build/network; only exact bundled SF18/SF19 Lite/SF19 Full hashes accepted');
+  return { version: `Stockfish ${build[0]} (identity verified at UCI startup)`, majorVersion: build[0], build: build[4],
     network: build[3], loaderSha256, wasmSha256,
     budget, options: { Threads: 1, Hash: 32, MultiPV: 1, 'Skill Level': 20,
       UCI_LimitStrength: false, UCI_ShowWDL: true, UCI_Chess960: false },

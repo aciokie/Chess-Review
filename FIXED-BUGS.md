@@ -19,6 +19,31 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-28 — calibration evidence harness: per-cell collection, SF19-Full support, batched durability
+
+### 34. The per-search fsync throttled evidence collection to ~1/7 of the engine's real speed
+- **What was broken:** `analyze-games.mjs` (the search driver behind `sf19-run.mjs`) called
+  `writer.sync()` (fsync) after **every search**, on one write chain shared by all workers. An fsync
+  costs ~110 ms on this machine, and serialized it capped the whole run near **9 searches/s no matter
+  how many workers ran** — about 1/7 of what the actual search work sustains (a depth-8 search is
+  ~5 ms). A 750-game cohort cell that should take ~20 min was looking at ~2.5 h, which made the
+  45-cell per-depth grid look like weeks instead of days.
+- **How it hid:** the only cell ever generated before was SF19-Lite depth 22, where each search takes
+  4–6 s — the ~110 ms fsync was ~2% overhead there and invisible. The bottleneck only bites when
+  searches are *fast* (shallow depths), so the harness "worked" for the deep cell it was built for and
+  the new per-depth shallow cells are what exposed it. Nothing ever failed; only `searches/s` showed it.
+- **How it was fixed:** durability is now batched. Every row is still appended immediately (a process
+  kill loses nothing — the OS page cache holds it), but the fsync runs every ~500 rows or ~5 s,
+  whichever comes first, plus one final sync on stop. The search protocol, cache rows, keys and config
+  hash are untouched, so existing caches stay valid and fitted models stay consistent; only the
+  power-loss window widens to the last batch, which a resumed chunk re-searches.
+- **How it was verified:** measured **7.4×** on the sf18-d8 cell (9 → 67 searches/s; ~2.5 h → ~35 min;
+  330/1498 sides done in the first 3-min chunk after the change). `node --check` clean,
+  `tests/calibration-independent.test.mjs` 10/10, and the full gate green (`npm test` 1266/1266,
+  including `calibration-overnight`, which really spawns the driver).
+
+---
+
 ## 2026-12-28 — performance pass: a motif cache, a retained-graph rebuild, and a dead settings toggle
 
 ### 31. Toggling the time-per-move chart on a retained eval graph did nothing
