@@ -19,6 +19,84 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-28 — performance pass: a motif cache, a retained-graph rebuild, and a dead settings toggle
+
+### 31. Toggling the time-per-move chart on a retained eval graph did nothing
+- **What was broken:** the Visual → Layout "Time-per-move chart" toggle routes through
+  `setSetting` → `renderGraph()` (analysis.js), but `renderTimingChart()` was only called at the
+  **end of the rebuilding path**. When the plot was unchanged the retention fast path returned
+  early, so toggling the setting on a finished review drew no chart — and toggling it off left the
+  old chart mounted forever. The chart lives inside `UI.graph`, which the retained draw keeps.
+- **How it hid:** the slow path (a real plot change) always re-added the chart, and the toggle is
+  usually flipped right after a review starts — before any retained draw existed — so the common
+  flow worked; only toggling on a *settled* graph exposed it. No test covered the toggle at all.
+- **Fix:** new `syncTimingChart()` — the retained path calls it too: add the chart when wanted and
+  missing, remove it when unwanted and present. The rebuilding path calls the same helper (its
+  `replaceChildren` wipes the chart, so "wanted and missing" redraws exactly as before).
+- **Verified:** new test in `tests/render-retention.test.mjs` ("toggling the time-per-move chart
+  updates a retained graph") — drawn when on, kept across a retained navigation draw, removed when
+  toggled off, redrawn when toggled on. `npm test` green.
+
+### 32. Every analysis flush re-detected every tactical motif from scratch (~347 ms per pass, real engine)
+- **What was broken:** `classifyLine` ran on every engine result and every live move, and its motif
+  loop rebuilt a `Chess` per ply and ran all seven detectors for **every ply of the game** — even
+  though a review never alters earlier positions. Measured with the real `detectMotifs` on the
+  160-ply perf fixture: **347 ms per full pass** (~2.2 ms/ply), the single largest per-flush cost
+  in the app, paid again on every flush. The vm harness hides it (it injects `Chess` but not
+  `detectMotifs`, so the per-ply `try/catch` swallowed a ReferenceError and the loop cost only the
+  Chess constructions — ~8 ms, which is why `classify` read 13.6 ms instead of ~360).
+- **How it hid:** the harness blind spot above, plus the loop's own `try/catch` (a thrown detector
+  degrades to `[]` instead of failing loudly), plus motifs being display-only (nothing downstream
+  complained about the cost).
+- **Fix:** each ply's detection is cached on the state against its exact inputs — the FEN it was
+  played from and the move itself (`state.motifKeys`). A flush re-detects only plies whose inputs
+  changed (a live move or an undo at the tip); an unchanged game detects nothing. The motif array
+  is no longer wiped per flush. `classifyVariationMoves` seeds the shared prefix from the mainline
+  cache (same positions), like it already does for `_sacCache`/`_forcedCache`.
+- **Verified:** new `tests/motif-cache.test.mjs` (2: first pass detects each ply once, later flushes
+  of an unchanged game detect nothing, a changed ply re-detects alone; a variation reuses the
+  prefix). Perf fixture `classify` 13.6 → 9.4 ms median; in a real browser the per-flush motif cost
+  drops from ~347 ms to ~0 for an unchanged game. `npm test` green.
+
+### 33. The retained eval-graph check ran after the whole graph had already been rebuilt
+- **What was broken:** `renderGraph`'s retention fast path (keep the SVG, move only the marker)
+  fired **after** the function had already built the evaluation points, the full curve path strings
+  (`line`/`fill` — unused by the default bars3 design), 160 bar rects, the classification dots, the
+  entire SVG string, five event-handler closures, and a `JSON.stringify` key over ~160 objects.
+  Every navigation step and every analysis flush paid all of it to throw it away. Measured
+  regression vs the 2026-10-31 baseline: `navigate30MarkerOnly` 12.2 → 32.7 ms.
+- **How it hid:** the fast path *worked* (nodes were reused — `tests/render-retention.test.mjs`
+  passed), so only the perf audit exposed the waste; the baseline doc's 12 ms figure predated the
+  modern graph designs and the JSON key.
+- **Fix:** reordered — the retention key is now one cheap numeric pass over the evaluations (which
+  plies have an eval, their centipawn value, plus the classifications; `barLimit` falls out of the
+  same pass), the fast-path check runs **before** any path/string building, and a retained draw
+  touches only the marker, the bars3 guide, the timing chart and the readout. The rebuilding path
+  is byte-identical to before (same strings, same DOM).
+- **Verified:** `tests/render-retention.test.mjs` + `tests/eval-graph.test.mjs` (35 tests) green —
+  node reuse, marker movement and redraw-on-change all preserved. Perf fixture
+  `navigate30MarkerOnly` 32.7 → **9.5 ms** (better than the 12.2 baseline), `navigate30`
+  297.3 → 260.3, `flushRender` 26.5 → 21.2. One robustness note: the key tolerates a non-array
+  `S.classif` (a test sets an object) via an `Array.isArray` branch, so it can never throw on it.
+  Real browser (`tmp-ext-test/perf-render-browser.mjs`): a full nnue review of a 14-ply game, then
+  two navigations — the same SVG and marker nodes are retained while the marker moves (x1 38.4 →
+  371.2), console clean.
+
+### INCIDENT (not a code bug): the pulled research pins failed on this checkout until the stale CRLF bytes were normalized
+- **What happened:** after pulling `963f12ca` (which repinned `sf19-cohort.json`/`dataset-lock.json`
+  by their **LF** bytes and added `text eol=lf` for them), `research/preflight.mjs` and the research
+  tests failed here: the worktree copies still held the **old CRLF** checkout, because a
+  `.gitattributes` change does not re-normalize files that are already checked out (and
+  `core.autocrlf=true` had written them as CRLF). The repo itself was correct — the blobs in HEAD
+  are LF and hash to the new pins.
+- **Fix:** rewrote the two worktree files CRLF→LF (then `git add --renormalize` confirmed nothing
+  was staged — the blobs already matched). Preflight and the research tests went green. The durable
+  lesson: after a pull that adds `eol=lf` to files that were already checked out under `autocrlf`,
+  delete them and `git checkout -- <paths>` (or rewrite the bytes) before trusting a research-gate
+  failure — it is the checkout, not the evidence.
+
+---
+
 ## 2026-12-22 (slice 17) — the player-profile engine host; a first-job race in the ported wiring
 
 ### 30. A profile job started in the gap after the offscreen document opened would have failed

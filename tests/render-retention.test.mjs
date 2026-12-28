@@ -63,6 +63,32 @@ test('the engine panel is kept while the lines for the position are unchanged', 
   assert.notEqual(node(a, '#engineMount .panel'), panel, 'new lines redraw the panel');
 });
 
+test('toggling the time-per-move chart updates a retained graph', t => {
+  const a = app(t);
+  loadGame(a, '1. e4 e5 2. Nf3 Nc6');
+  a.state.clocks = [null, '5:00', '4:40', '4:20'];
+  a.state.settings.showTiming = true;
+  a.call('computeDerived');
+  a.call('buildUI');
+  a.call('renderAll');
+  const chart = node(a, '#graphMount .timing-chart');
+  assert.ok(chart, 'the timing chart is drawn when the setting is on');
+
+  // A retained navigation draw keeps it (the panel is not rebuilt).
+  a.state.idx = 1;
+  a.call('renderGraph');
+  assert.equal(node(a, '#graphMount .timing-chart'), chart, 'a retained draw keeps the chart');
+
+  // Toggling the setting on a retained graph must work in both directions: the chart lives inside
+  // the kept panel, so the retained draw adds or removes it explicitly (it used to do nothing).
+  a.state.settings.showTiming = false;
+  a.call('renderGraph');
+  assert.equal(node(a, '#graphMount .timing-chart'), null, 'toggling the chart off removes it');
+  a.state.settings.showTiming = true;
+  a.call('renderGraph');
+  assert.ok(node(a, '#graphMount .timing-chart'), 'toggling the chart on draws it again');
+});
+
 test('the library list is kept while the records and the filters are unchanged', t => {
   const a = board(t);
   a.state.library = [

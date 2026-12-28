@@ -39,6 +39,39 @@ What this says:
   **395 → 12 ms** when content is unchanged.
 - Classification is cheap (7.7 ms for 160 plies); the cost is DOM and layout, not scoring.
 
+## 2026-12-28 — motif cache + retained-graph rebuild (FIXED-BUGS #31–33)
+
+Same fixture (160 plies, 300-game library), same `--reps=5`, medians in ms:
+
+| Operation | Before | After | Change |
+|---|---:|---:|---|
+| `navigate30MarkerOnly` | 32.7 | **9.5** | −71% (beats the 12.2 October baseline) |
+| `classify` | 13.6 | **9.4** | −31% |
+| `flushRender` | 26.5 | **21.2** | −20% |
+| `navigate30` | 297.3 | **260.3** | −12% |
+| `open` / `parsePgn` / `libraryRender` / `save` | — | ~unchanged | noise |
+
+Two changes, both display-only (no scoring or evidence involvement):
+
+- **Motif cache** (`classifyLine`): the tactical-motif loop rebuilt a `Chess` and ran all seven
+  detectors for **every ply on every flush** — measured with the real `detectMotifs`: **347 ms per
+  160-ply pass** (~2.2 ms/ply), the largest per-flush cost in the app, re-paid on every engine
+  result. Each ply is now cached against its exact inputs (position FEN + move), so an unchanged
+  game re-detects nothing and a live/undo at the tip re-detects only that ply. **The vm harness
+  hides this cost** (it injects `Chess` but not `detectMotifs`, so the per-ply catch swallowed a
+  ReferenceError) — the 347 ms figure is the real-browser one; the harness `classify` number only
+  reflects the Chess constructions (~8 ms).
+- **Retained-graph rebuild** (`renderGraph`): the retention fast path (keep the SVG, move the
+  marker) ran *after* the full curve paths, 160 bar rects, the SVG string, five handler closures
+  and a `JSON.stringify` key over ~160 objects had been built — every navigation paid for work the
+  retained draw throws away. The key is now one cheap numeric pass over the evaluations (with
+  `barLimit` folded in) and the check runs before any string building. Component measurements that
+  located the waste: JSON key 0.027 ms, bars rects 0.07 ms, line+fill paths 0.105 ms per call —
+  the win is skipping all of it on the retained path, not any single item.
+
+Compare at the same `--reps`. The remaining `navigate30` cost (~8.7 ms/ply) is the other seven
+renders in `go()`; the graph is no longer the dominant part of it.
+
 ## Spike: is the fixed-node protocol cacheable? (A11)
 
 > Historical note (2026-11-10): the scored SF19 protocol is now an **exact depth-22 search** (no node

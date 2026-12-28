@@ -1850,6 +1850,9 @@ function classifyVariationMoves() {
     settings: S.settings, players: S.players, openingHeader: S.openingHeader,
     _sacCache: [...S._sacCache.slice(0, branch + 1), ...nodes.map(p => p._sac)],
     _forcedCache: [...S._forcedCache.slice(0, branch + 1), ...nodes.map(p => p._forced)],
+    // The shared prefix is the same positions, so it reuses the mainline's motif detections.
+    motifs: S.motifs?.slice(0, branch + 1),
+    motifKeys: S.motifKeys?.slice(0, branch + 1),
     total: branch + nodes.length,
   };
   classifyLine(state);
@@ -1958,7 +1961,9 @@ function classifyLine(state) {
   const wpDrop = new Array(N + 1).fill(null); // expected-points drop per ply
   const isTop = new Array(N + 1).fill(false);
   const bookAt = new Array(N + 1).fill(false);
-  state.motifs = new Array(N + 1).fill(null);
+  // The motif cache lives across flushes (see the detection loop below): a review never alters
+  // earlier positions, so wiping this here would re-detect the whole game on every engine result.
+  state.motifs ||= new Array(N + 1);
 
   // True book detection: a move is "book" if the position it leads to is in the opening book
   // (data/book.json). Alongside, the deepest named theory position gives the opening name.
@@ -2004,12 +2009,21 @@ function classifyLine(state) {
   }
   // Tactical motifs: detect forks, pins, skewers, discovered attacks, hanging
   // pieces, sacrifices, etc. for each position. Display-only — never scoring evidence.
+  // Detection is the most expensive part of a flush (a fresh Chess per ply plus seven detectors,
+  // measured at ~2 ms per ply), so each ply is cached against its exact inputs — the position it
+  // was played from and the move itself. A flush re-detects only the plies whose inputs changed
+  // (a live move or an undo at the tip); an unchanged game detects nothing at all.
+  const motifKeys = state.motifKeys ||= new Array(N + 1);
   for (let i = 1; i <= N; i++) {
+    const before = state.positions[i - 1], move = state.positions[i];
+    const key = motifKeys[i];
+    if (key && key.f === before.fen && key.from === move.from && key.to === move.to
+      && key.color === move.color && key.promo === (move.promotion || "")) continue;
     try {
-      const chess = new Chess(state.positions[i - 1].fen);
-      const { from, to, color, promotion } = state.positions[i];
-      state.motifs[i] = detectMotifs(chess, from, to, color, promotion);
+      const chess = new Chess(before.fen);
+      state.motifs[i] = detectMotifs(chess, move.from, move.to, move.color, move.promotion);
     } catch { state.motifs[i] = []; }
+    motifKeys[i] = { f: before.fen, from: move.from, to: move.to, color: move.color, promo: move.promotion || "" };
   }
   // Opening name: prefer the book's clean name over the chess.com header's ECOUrl slug.
   state.opening = bookOpening || state.openingHeader;
@@ -6069,6 +6083,63 @@ function renderGraph() {
   const slots = Math.max(maxPly + 1, BAR_SLOTS);
   const toX = (p) => (bars ? ((p + .5) / slots) * W : (p / maxPly) * W);
   const fromFraction = (f) => (bars ? f * slots - .5 : f * maxPly);
+  const style = S.settings.graphStyle || "area";
+  const lastPly = mainlineNavigationLimit();
+  // The retention key is one cheap numeric pass over the evaluations — the same information the
+  // old JSON key carried (which plies have an evaluation, its centipawn value, and the
+  // classifications the dots and the bars4 tint read), without serialising ~160 objects on every
+  // navigation. barLimit comes from the same pass (see the toY comment below).
+  let evalSig = "", barLimit = 100;
+  for (let p = 0; p <= S.total; p++) {
+    const e = S.evals[p];
+    if (!e) { evalSig += ","; continue; }
+    const cp = scoreToCp(e);
+    evalSig += p + "," + cp + ";";
+    if (e.mate == null) barLimit = Math.max(barLimit, Math.min(1000, Math.abs(cp)));
+  }
+  // classifyLine always stores an array; the join is the cheap case, JSON the fallback for any
+  // other shape a caller may have set (tests do), so the key can never throw on it.
+  const classifSig = Array.isArray(S.classif) ? S.classif.join(",") : JSON.stringify(S.classif ?? null);
+  const graphKey = `${design}|${style}|${W}|${H}|${S.total}|${lastPly}|${evalSig}|${classifSig}`;
+  const markerX = toX(Math.min(S.idx, maxPly));
+  const markerVisible = modern ? !!S.evals[S.idx] : S.idx > 0 && S.idx < S.total;
+  // Move bars fit the analyzed range (at least one pawn, at most ten). asinh is nearly linear near
+  // equality and compresses large advantages smoothly, keeping small changes legible; mate scores
+  // reach the edge without squeezing the finite evaluations.
+  const toY = (cp) => {
+    const fraction = bars
+      ? Math.asinh(Math.max(-barLimit, Math.min(barLimit, cp)) / 100) / Math.asinh(barLimit / 100)
+      : Math.max(-500, Math.min(500, cp)) / 500;
+    return mid - fraction * (mid - 8);
+  };
+  // The "color" style flips the y-axis (White advantage pushes the boundary DOWN); the hover marker
+  // re-uses whichever mapping the active style draws with, so the dot rides the visible curve.
+  const toYc = (cp) => { const c = Math.max(-500, Math.min(500, cp)); return mid + (c / 500) * (mid - 8); };
+  // Stop the v3 guide at the bar's tip, including the minimum-height equal bar.
+  const barTip = (cp) => cp >= 0 ? Math.min(mid - .8, toY(cp)) : Math.max(mid + .8, toY(cp));
+  const updateBarGuide = (chart) => {
+    const guide = chart.querySelector(".evaluation-position-guide");
+    if (!guide) return;
+    const x = toX(Math.min(S.idx, maxPly));
+    guide.setAttribute("x1", x); guide.setAttribute("x2", x);
+    if (markerVisible) guide.setAttribute("y1", barTip(scoreToCp(S.evals[S.idx])));
+    guide.style.display = markerVisible ? "" : "none";
+  };
+  // The graph is re-rendered on every analysis flush and on every navigation, but almost all of
+  // those draws are identical: only the position marker moves. Rebuilding the SVG (and the panel
+  // around it) invalidated layout for nothing, so an unchanged plot is kept and just the marker is
+  // moved. The check runs BEFORE any path or string building — a retained draw never needs them.
+  const retained = UI.graphRefs;
+  if (retained && retained.key === graphKey && retained.svg?.isConnected && retained.marker) {
+    retained.marker.setAttribute("x1", markerX); retained.marker.setAttribute("x2", markerX);
+    retained.marker.style.display = markerVisible ? "" : "none";
+    if (retained.htmlMarker) retained.htmlMarker.style.left = (markerX / W * 100) + "%";
+    if (design === "bars3") updateBarGuide(retained.chart);
+    syncTimingChart();
+    updateGraphReadout(retained);
+    return;
+  }
+  // ---- A retained draw ended above; everything below rebuilds the plot. ----
   // Workers finish out of order. Draw every evaluation that has come back, leaving gaps where a
   // position is still pending, so one slow search cannot hide the results behind it.
   const pts = [], runs = [];
@@ -6079,20 +6150,6 @@ function renderGraph() {
     runs.at(-1).push(point);
     pts.push(point);
   }
-  // Move bars fit the analyzed range (at least one pawn, at most ten). asinh is nearly linear near
-  // equality and compresses large advantages smoothly, keeping small changes legible; mate scores
-  // reach the edge without squeezing the finite evaluations.
-  const barLimit = pts.reduce((limit, p) => S.evals[p.ply].mate != null ? limit
-    : Math.max(limit, Math.min(1000, Math.abs(p.cp))), 100);
-  const toY = (cp) => {
-    const fraction = bars
-      ? Math.asinh(Math.max(-barLimit, Math.min(barLimit, cp)) / 100) / Math.asinh(barLimit / 100)
-      : Math.max(-500, Math.min(500, cp)) / 500;
-    return mid - fraction * (mid - 8);
-  };
-  // The "color" style flips the y-axis (White advantage pushes the boundary DOWN); the hover marker
-  // re-uses whichever mapping the active style draws with, so the dot rides the visible curve.
-  const toYc = (cp) => { const c = Math.max(-500, Math.min(500, cp)); return mid + (c / 500) * (mid - 8); };
   const pathFor = (run, y, closeY) => {
     let points = run.map((p) => ({ x: toX(p.ply), y: y(p.cp) }));
     if (points.length === 1) {
@@ -6106,25 +6163,11 @@ function renderGraph() {
   const line = runs.map((run) => pathFor(run, toY)).join(" ");
   const fill = runs.map((run) => pathFor(run, toY, mid)).join(" ");
   const dots = pts.filter((s) => ["blunder", "mistake", "miss", "brilliant", "great"].includes(S.classif[s.ply]));
-  const lastPly = mainlineNavigationLimit();
-  const markerX = toX(Math.min(S.idx, maxPly));
-  const markerVisible = modern ? !!S.evals[S.idx] : S.idx > 0 && S.idx < S.total;
   const midLine = `<line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3"/>`;
   const marker = `<line class="eg-pos" x1="${markerX}" y1="0" x2="${markerX}" y2="${H}" stroke="var(--accent)" stroke-width="1.5" opacity="0.7" style="display:${markerVisible ? "" : "none"}"/>`;
   // Classification dots are drawn on every style except the bare "minimal" one.
   const dotsSvg = style => style === "minimal" ? "" : dots.map((s) =>
     `<circle cx="${toX(s.ply)}" cy="${toY(s.cp)}" r="3.2" fill="${QUALITY[S.classif[s.ply]].color}" stroke="var(--panel)" stroke-width="1.4"/>`).join("");
-  const style = S.settings.graphStyle || "area";
-  // Stop the v3 guide at the bar's tip, including the minimum-height equal bar.
-  const barTip = (cp) => cp >= 0 ? Math.min(mid - .8, toY(cp)) : Math.max(mid + .8, toY(cp));
-  const updateBarGuide = (chart) => {
-    const guide = chart.querySelector(".evaluation-position-guide");
-    if (!guide) return;
-    const x = toX(Math.min(S.idx, maxPly));
-    guide.setAttribute("x1", x); guide.setAttribute("x2", x);
-    if (markerVisible) guide.setAttribute("y1", barTip(scoreToCp(S.evals[S.idx])));
-    guide.style.display = markerVisible ? "" : "none";
-  };
   // The classic curve (design "original"); the modern designs replace it below.
   let inner;
   if (style === "color") {
@@ -6243,20 +6286,6 @@ function renderGraph() {
       : S.idx + (["ArrowLeft", "ArrowDown"].includes(e.key) ? -1 : 1);
     gotoMainline(Math.max(0, Math.min(lastPly, target)));
   };
-  // The graph is re-rendered on every analysis flush and on every navigation, but almost all of those
-  // draws are identical: only the position marker moves. Rebuilding the SVG (and the panel around it)
-  // invalidated layout for nothing, so an unchanged plot is kept and just the marker is moved.
-  const graphKey = JSON.stringify([design, style, W, H, S.total, pts, S.classif, lastPly]);
-  const retained = UI.graphRefs;
-  if (retained && retained.key === graphKey && retained.svg?.isConnected && retained.marker) {
-    const x = toX(Math.min(S.idx, maxPly));
-    retained.marker.setAttribute("x1", x); retained.marker.setAttribute("x2", x);
-    retained.marker.style.display = markerVisible ? "" : "none";
-    if (retained.htmlMarker) retained.htmlMarker.style.left = (x / W * 100) + "%";
-    if (design === "bars3") updateBarGuide(retained.chart);
-    updateGraphReadout(retained);
-    return;
-  }
   const chart = el("div", { class: "evalgraph clickable-graph", html: svg, role: "slider", tabindex: 0,
     title: "Click to jump to a move", "aria-label": "Game evaluation. Use arrow keys to explore moves.",
     "aria-valuemin": 0, "aria-valuemax": lastPly,
@@ -6295,10 +6324,18 @@ function renderGraph() {
   UI.graphRefs = refs;
   updateGraphReadout(refs);
   if (restoreFocus) chart.focus({ preventScroll: true });
-  // Time-per-move chart beneath the eval graph: one bar per move, height = seconds spent thinking.
-  if (S.settings.showTiming && S.clocks && S.clocks.some(Boolean)) {
-    renderTimingChart();
-  }
+  // Time-per-move chart beneath the eval graph: the panel was just rebuilt, so this re-adds it.
+  syncTimingChart();
+}
+// The time-per-move chart lives inside UI.graph, so both draws must agree on it: the rebuilding
+// draw wipes it with the panel and re-adds it when enabled, while the retained draw keeps the
+// panel and must add or remove it explicitly — otherwise toggling the setting on a retained graph
+// did nothing at all (the old chart stayed, or no chart ever appeared).
+function syncTimingChart() {
+  const want = S.settings.showTiming && S.clocks && S.clocks.some(Boolean);
+  const existing = UI.graph.querySelector(".timing-chart");
+  if (want && !existing) renderTimingChart();
+  else if (!want && existing) existing.remove();
 }
 
 /* ---------------- Time-per-move chart ----------------
