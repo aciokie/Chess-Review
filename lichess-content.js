@@ -179,6 +179,8 @@ function readMovetext() {
   // Analysis view — SAN sits in <san> (or directly in <move>).
   if (sans.length < 2) {
     sans = [...document.querySelectorAll(".tview2 move")]
+      // Side lines sit inside the same tree: splicing them in would invent a different game.
+      .filter((n) => !n.closest("interrupt, lines, inline, line"))
       .map((n) => (n.querySelector("san")?.textContent || n.textContent || "").trim())
       .filter((t) => t && !RESULT_RE.test(t) && !/^\d+\.?$/.test(t));
   }

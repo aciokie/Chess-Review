@@ -39,6 +39,13 @@ function detectFlip() {
 // game pages Chess.com may render the move list under different markup, so we try a few selectors.
 // We never read bare `.node` — it matches variation nodes too and would splice side lines into the
 // game, producing a different (but legal) PGN.
+// The SAN text of one move node. Figurine notation draws the piece with a CSS icon instead of a
+// letter, so the node's text alone would read "Nf3" as the pawn move "f3".
+function moveNodeSan(node) {
+  const copy = node.cloneNode(true);
+  for (const icon of copy.querySelectorAll("[data-figurine]")) icon.replaceWith(icon.dataset.figurine);
+  return (copy.textContent || "").replace(/\s/g, "");
+}
 function readMoveListText() {
   const selectors = [
     ".node.main-line-ply",          // live game move list (current markup)
@@ -54,7 +61,7 @@ function readMoveListText() {
     if (!nodes.length) continue;
     const tokens = [];
     nodes.forEach((n) => {
-      const t = (n.textContent || "").trim();
+      const t = moveNodeSan(n);
       if (t && SAN_TOKEN_RE.test(t)) tokens.push(t);
     });
     if (tokens.length >= 2) return tokens.join(" ");
@@ -450,10 +457,7 @@ function computerScoreSheet(parsed) {
         node.classList.contains(i % 2 ? "white-move" : "black-move") ||
         node.dataset.node && node.dataset.node !== "0-" + i) return null;
     const label = node.querySelector(".node-highlight-content") || node;
-    // Figurine notation can render the piece with a CSS icon instead of text.
-    const token = label.cloneNode(true);
-    for (const icon of token.querySelectorAll("[data-figurine]")) icon.replaceWith(icon.dataset.figurine);
-    const san = token.textContent.replace(/\s/g, "");
+    const san = moveNodeSan(label);
     if (!san || san.length > 16) return null;
     moves.push(san);
   }
@@ -691,7 +695,7 @@ browserAPI.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (globalThis.CHESS_REVIEW_DEBUG === true) {
       const mt = readMoveListText() || "";
       console.log("[Chess Analyzer] getGameInfo →", {
-        gameId, flip, movetextLen: mt.length, result,
+        gameId: parsed?.id || null, flip: detectFlip(), movetextLen: mt.length, result: readGameResult(),
         usernames: detectUsernames(),
       });
     }

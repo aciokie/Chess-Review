@@ -103,3 +103,11 @@ test('embedded perspective is a fallback behind the displayed board and explicit
   assert.equal(gameInfo(t, '/game/9pnmvxvA/white', null, data).flip, false);
   assert.equal(gameInfo(t, '/game/9pnmvxvA', null, data + '<div class="cg-wrap orientation-white"></div>').flip, false);
 });
+
+test('analysis-view fallback keeps to the main line and leaves side lines out', (t) => {
+  const info = gameInfo(t, '/9pnmvxvA', null,
+    '<div class="tview2"><index>1</index><move><san>e4</san></move><move><san>e5</san></move>'
+    + '<interrupt><lines><line><move><san>c5</san></move></line></lines></interrupt>'
+    + '<index>2</index><move><san>Nf3</san></move><inline><move><san>Bc4</san></move></inline><move><san>Nc6</san></move></div>');
+  assert.equal(info.movetext, '1. e4 e5 2. Nf3 Nc6');
+});
