@@ -66,7 +66,7 @@ test('one-line decisive queen sacrifice is verified at review depth without chan
     evals:S.evals, score:original.score, playedScore:original.playedScore,
     lines:original.lines, acc:S.acc, accMove:S.accMove, accElo:S.accElo,
   }), scored, 'verification cannot rewrite accuracy/rating evidence');
-  assert.equal(S.settings.classifyLines, 1, 'the user's one-line panel preference stays unchanged');
+  assert.equal(S.settings.classifyLines, 1, "the one-line panel preference stays unchanged");
 
   const explanation = a.call('playedMoveExplanation', 1);
   assert.match(explanation.summary, /queen on g8/i);

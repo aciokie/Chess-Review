@@ -1678,19 +1678,30 @@ function brilliantEligible(i, mover, std, wpDrop, state) {
   // behind the cheap evaluation and quality gates above.
   if (!decisive) return _sacAt(i, state) && !state._offers?.[i]?.mateOnly;
 
-  // In a decisive position, the played sacrifice must be the original scored top move.
   const p = state.positions[i];
   const played = (p.from || "") + (p.to || "") + (p.promotion || "");
+  const topMove = (topLine?.pv || "").split(" ")[0];
+  if (!topLine || !topMove || topLine.multipv !== 1 || topLine.bound !== "exact"
+    || !Number.isInteger(topLine.depth) || topLine.depth <= 0 || topMove !== root?.bestmove) return false;
+
+  // Preserve the fork's existing clear-win rule for a sound sacrifice that is not the engine's
+  // top move (including its Good/Inaccuracy exception). The upstream verifier is for the separate
+  // one-line case where the sacrifice itself is the original top move and its runner-up is missing.
+  if (topMove !== played) {
+    if (!_sacAt(i, state)) return false;
+    const alternative = topLine.score;
+    if (!alternative) return false;
+    if (alternative.mate != null) return alternative.mate < 0;
+    return Number.isFinite(alternative.cp)
+      && alternative.cp / 100 < BRILLIANT_POLICY.alternativeWinningPawns;
+  }
+
+  // For decisive top-move sacrifices, require agreement with the original scored root.
   const originalTopMove = (originalTop?.pv || "").split(" ")[0];
   if (!original?.bestmove || original.bestmove !== played || originalTopMove !== played) return false;
   if (!_sacAt(i, state)) return false;
   // A material refund only qualifies for a forced capture that leads to a paired mate-in-two.
   if (state._offers?.[i]?.mateOnly && !(paired && mateBefore === 2 && mateAfter === 2)) return false;
-
-  const topMove = (topLine?.pv || "").split(" ")[0];
-  if (!topLine || topMove !== played || topMove !== root?.bestmove
-    || topLine.multipv !== 1 || topLine.bound !== "exact"
-    || !Number.isInteger(topLine.depth) || topLine.depth <= 0) return false;
 
   // The original paired scoring result has no counterfactual with one line. Queue just this eligible
   // decisive sacrifice for the existing targeted two-line annotation pass.
