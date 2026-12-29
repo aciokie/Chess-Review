@@ -598,3 +598,67 @@ body:has(#analyzeCurrent) label,body:has(#analyzeCurrent) #status { color:var(--
     transition-duration:.01ms !important;
   }
 }
+
+
+/* The Moves panel can be narrow even on desktop (the side column is independently sized).
+   Switch its toolbar based on the panel's actual width, not the browser viewport. */
+.moves-panel {
+  container-name:moves-panel;
+  container-type:inline-size;
+}
+
+@container moves-panel (max-width: 350px) {
+  .moves-tools {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    justify-content:stretch;
+    align-items:center;
+    gap:5px;
+    padding:7px 8px;
+  }
+
+  .move-filter-group {
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    width:100%;
+    min-width:0;
+    gap:3px;
+  }
+
+  .move-filter {
+    display:flex;
+    width:100%;
+    min-width:0;
+    justify-content:center;
+    gap:3px;
+    padding:4px 3px;
+    overflow:hidden;
+    font-size:9px;
+  }
+
+  .move-filter-label {
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+
+  .move-filter-count {
+    flex:none;
+    min-width:13px;
+    height:14px;
+    padding:0 3px;
+  }
+
+  .move-issue-nav {
+    justify-self:end;
+    justify-content:flex-end;
+    gap:4px;
+    padding-left:0;
+    border-left:0;
+  }
+
+  .move-issue-btn {
+    width:27px;
+    height:27px;
+  }
+}
