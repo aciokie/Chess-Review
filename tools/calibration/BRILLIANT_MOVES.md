@@ -32,16 +32,20 @@ A material heuristic cannot establish human difficulty or aesthetic merit.
    gain are credited before requiring a strictly positive material cost. Thus an
    equal trade does not qualify, but a rook for a minor and pawn can qualify with
    one pawn net loss. This is an explicit design choice, not a fitted size threshold.
-   **Short material refunds do not count as sacrifices.** For each legal acceptance,
-   a separate bounded material search considers captures and promotions on every
-   square for three plies after acceptance, finishing local exchanges at its
-   horizon. It includes quiet legal check evasions inside that horizon and lets
-   either side decline optional captures. At least one acceptance must leave a
-   strictly positive net investment after this recovery check and the played
-   move's material credit. For example, offering a bishop that can be taken by the
-   king does not qualify when the immediate reply safely captures a queen elsewhere.
-   Capturing a defended queen is not credited at face value: recaptures and
-   countercaptures elsewhere can make that apparent refund unprofitable.
+   **Short material refunds do not count as sacrifices**, except for one narrow
+   forced-mate case. For each legal acceptance, a separate bounded material search
+   considers captures and promotions on every square for three plies after
+   acceptance, finishing local exchanges at its horizon. It includes quiet legal
+   check evasions inside that horizon and lets either side decline optional captures.
+   At least one acceptance must leave a strictly positive net investment after this
+   recovery check and the played move's material credit. For example, offering a
+   bishop that can be taken by the king does not qualify when the immediate reply
+   safely captures a queen elsewhere. Capturing a defended queen is not credited at
+   face value: recaptures and countercaptures elsewhere can make that apparent refund
+   unprofitable. The exception requires the offerer to be in check, the capture of
+   the offered piece to be the only legal reply, and a legal quiet mate immediately
+   afterwards. Even then, the separate paired engine score must confirm mate in two;
+   board tactics alone never award Brilliant.
 2. **An offer attributable to the move.** Moving the offered piece, creating a
    legal offer or increasing its net exchange cost supplies this evidence. For an
    unmoved piece, compare legal exchanges before and after: releasing a pin or
@@ -70,6 +74,27 @@ A material heuristic cannot establish human difficulty or aesthetic merit.
    retain a winning mate. With MultiPV=1, alternative evidence is missing and the
    detector keeps the ordinary category. A high root score alone is not proof that
    the sacrifice was unnecessary: it may be the only winning move.
+
+### Decisive one-line verification
+
+A default one-line review has no runner-up with which to judge a sacrifice in an
+already-winning or mating position. When the played move is itself the original
+scored top move, the board confirms a voluntary piece offer, and the paired score
+meets the decisive-position gates, the review queues only that root for a second
+line. This uses the existing idle annotation worker at `annotationDepth()`
+(including the fork's SF19 depth-22 floor), yields to the foreground engine, and
+stores the completed result as a context-keyed annotation. It does not change the
+user's one-line preference, the original best/played score pair, accuracy or
+estimated rating.
+
+The verification must agree with the original top move and its winning mate
+distance (or confirm the same clearly-winning centipawn result), and supply a
+second distinct legal move at the same exact depth. That alternative must fall
+below the fork's existing +8-pawn alternative threshold. A forced material refund
+is accepted only when the paired played and best scores both show mate in two.
+Missing, bounded, stale, incomplete or conflicting verification keeps the ordinary
+move label. The same checks apply when a saved review is reopened; no bulk library
+reanalysis is scheduled.
 
 Root alternatives must have exact scores at the same reported depth as the top
 line, with the expected MultiPV rank and a top PV matching the final best move.
