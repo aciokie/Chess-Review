@@ -955,7 +955,7 @@ function playWrongSound() {
 const S = {
   pgn: "", headers: {}, meta: {},
   positions: [], clocks: [], evals: [], bests: [],
-  classif: [], accMove: [], moveGrades: [], _sacCache: [], _forcedCache: [],
+  classif: [], accMove: [], moveGrades: [], _sacCache: [], _offers: [], _forcedCache: [], brilliantChecks: [],
   motifs: [], // per-ply tactical motifs (display-only, never scoring evidence)
   players: { w: {}, b: {} }, meSide: "w",
   // acc = displayed (category-based) accuracy; accElo = win%-based accuracy that feeds the Elo estimate.
@@ -1569,11 +1569,24 @@ function shortCaptureGain(chess, plies, budget) {
   memo.set(key, best);
   return best;
 }
-function hasLastingOffer(chess, square, credit, budget) {
-  for (const m of chess.moves({ verbose: true }).filter(m => m.to === square && m.captured)) {
-    const recovery = shortCaptureGain(new Chess(m.after), 3, budget);
+function hasLastingOffer(chess, square, credit, budget, offer = null) {
+  const replies = chess.moves({ verbose: true });
+  for (const m of replies.filter(m => m.to === square && m.captured)) {
+    const accepted = new Chess(m.after);
+    const recovery = shortCaptureGain(accepted, 3, budget);
     if (recovery == null) return false;
-    if (captureMaterial(m) - credit - recovery > 0) return true;
+    const refunded = captureMaterial(m) - credit <= recovery;
+    // A material-only exchange search can prefer taking the offered queen to delivering mate.
+    // Allow this narrow exception only when acceptance is forced and the offerer has a quiet mate
+    // immediately afterwards. The engine's paired score must independently confirm mate in two.
+    if (refunded && !(replies.length === 1 && chess.isCheck()
+      && accepted.moves({ verbose: true }).some(reply => !reply.captured && !reply.promotion && reply.san.endsWith("#")))) continue;
+    if (offer) Object.assign(offer, {
+      square, type: m.captured, mateOnly: refunded,
+      forcedReply: replies.length === 1 ? m.lan : null,
+      stalemate: accepted.isStalemate(),
+    });
+    return true;
   }
   return false;
 }
@@ -1581,7 +1594,7 @@ function hasLastingOffer(chess, square, credit, budget) {
 // captured by the played move is credited first, so equal/profitable trades do not count. A rook
 // for a minor and pawn can still count (one pawn net); there is no fitted sacrifice-size threshold.
 // The opponent need not accept the offer in the game. Budget exhaustion withholds the annotation.
-function isSacrifice(move) {
+function isSacrifice(move, offer = null) {
   let after, before;
   try { after = new Chess(move.after); before = new Chess(move.before); } catch { return false; }
   if (before.turn() !== move.color || after.turn() !== _opp(move.color)) return false;
@@ -1617,7 +1630,7 @@ function isSacrifice(move) {
       }
     }
     if (couldBeSaved(before, source, move.color, budget)
-      && hasLastingOffer(after, square, captured, recoveryBudget)) return true;
+      && hasLastingOffer(after, square, captured, recoveryBudget, offer)) return true;
   }
   return false;
 }
@@ -1636,36 +1649,96 @@ const BRILLIANT_POLICY = { minAfterPawns: -0.5, clearlyWinningPawns: 6, alternat
   winningKeepPawns: 3, winningLossPawns: 2.5 };
 function brilliantEligible(i, mover, std, wpDrop, state) {
   if (!Number.isFinite(wpDrop?.[i])) return false;
-  const root = annotationRoot(i - 1, state), topLine = root?.lines?.[0];
+  const original = state.bests[i - 1];
+  const root = annotationRoot(i - 1, state);
+  const topLine = root?.lines?.find(line => line.multipv === 1) || root?.lines?.[0];
   const afterLine = state.bests[i]?.lines?.[0];
-  if ([topLine, ...(state.annotationEvidence[i]?.paired ? [] : [afterLine])].some(l => l?.bound && l.bound !== "exact")) return false;
-  const after = decisionPawns(i, "played", mover, state), before = decisionPawns(i, "best", mover, state);
-  const mateAfter = decisionMate(i, "played", mover, state), mateBefore = decisionMate(i, "best", mover, state);
+  const paired = state.annotationEvidence[i]?.paired;
+  const originalTop = original?.lines?.find(line => line.multipv === 1) || original?.lines?.[0];
+  if ([originalTop, topLine, paired ? null : afterLine]
+    .some(line => line?.bound && line.bound !== "exact")) return false;
+
+  const after = decisionPawns(i, "played", mover, state);
+  const before = decisionPawns(i, "best", mover, state);
+  const mateAfter = decisionMate(i, "played", mover, state);
+  const mateBefore = decisionMate(i, "best", mover, state);
   if (!Number.isFinite(after) || !Number.isFinite(before)
     || (mateAfter != null ? mateAfter <= 0 : after < BRILLIANT_POLICY.minAfterPawns)) return false;
-  // Excellent is the normal gate. In a position that stays clearly won (no mate on either side), a
-  // Good/Inaccuracy sacrifice that gives up only a little of the advantage also passes.
+
+  // Keep the fork's additional allowance for a small-cost sacrifice that preserves a clear win.
   if (std[i] !== "excellent") {
     const stillWinning = mateAfter == null && mateBefore == null
-      && after >= BRILLIANT_POLICY.winningKeepPawns && before - after <= BRILLIANT_POLICY.winningLossPawns;
+      && after >= BRILLIANT_POLICY.winningKeepPawns
+      && before - after <= BRILLIANT_POLICY.winningLossPawns;
     if (!stillWinning || (std[i] !== "good" && std[i] !== "inacc")) return false;
   }
-  // A sound offer in an undecided position does not depend on a preceding opponent error.
-  if (!(mateBefore > 0) && before < BRILLIANT_POLICY.clearlyWinningPawns) return true;
-  // Root MultiPV scores are already from the mover's perspective, unlike state.evals. The
-  // highest-ranked other move tests whether a clearly winning alternative is available. With
-  // only one line this counterfactual is unknown: keep Best/Excellent instead of inventing it.
-  const p = state.positions[i], played = (p.from || "") + (p.to || "") + (p.promotion || "");
+
+  const decisive = mateBefore > 0 || before >= BRILLIANT_POLICY.clearlyWinningPawns;
+  // In an undecided position, a sound offer does not need a runner-up. Keep the costly board search
+  // behind the cheap evaluation and quality gates above.
+  if (!decisive) return _sacAt(i, state) && !state._offers?.[i]?.mateOnly;
+
+  const p = state.positions[i];
+  const played = (p.from || "") + (p.to || "") + (p.promotion || "");
   const topMove = (topLine?.pv || "").split(" ")[0];
-  if (!topMove || topMove !== root?.bestmove || topLine?.multipv !== 1 || !topLine.depth) return false;
-  const rank = topMove === played ? 2 : 1;
-  const line = root.lines.find(l => l.multipv === rank);
-  if (!line && rank === 2) state.annotationWanted?.brilliant.add(i);   // only the runner-up is missing
-  if (!line || line.bound !== "exact" || line.depth !== topLine.depth) return false;
-  const alternative = line.score;
+  if (!topLine || !topMove || topLine.multipv !== 1 || topLine.bound !== "exact"
+    || !Number.isInteger(topLine.depth) || topLine.depth <= 0 || topMove !== root?.bestmove) return false;
+
+  // Preserve the fork's existing clear-win rule for a sound sacrifice that is not the engine's
+  // top move (including its Good/Inaccuracy exception). The upstream verifier is for the separate
+  // one-line case where the sacrifice itself is the original top move and its runner-up is missing.
+  if (topMove !== played) {
+    if (!_sacAt(i, state)) return false;
+    const alternative = topLine.score;
+    if (!alternative) return false;
+    if (alternative.mate != null) return alternative.mate < 0;
+    return Number.isFinite(alternative.cp)
+      && alternative.cp / 100 < BRILLIANT_POLICY.alternativeWinningPawns;
+  }
+
+  // For decisive top-move sacrifices, require agreement with the original scored root.
+  const originalTopMove = (originalTop?.pv || "").split(" ")[0];
+  if (!original?.bestmove || original.bestmove !== played || originalTopMove !== played) return false;
+  if (!_sacAt(i, state)) return false;
+  // A material refund only qualifies for a forced capture that leads to a paired mate-in-two.
+  if (state._offers?.[i]?.mateOnly && !(paired && mateBefore === 2 && mateAfter === 2)) return false;
+
+  // The original paired scoring result has no counterfactual with one line. Queue just this eligible
+  // decisive sacrifice for the existing targeted two-line annotation pass.
+  if (paired && root === original && (root.lines || []).length === 1) {
+    state.brilliantChecks.push(i - 1);
+    state.annotationWanted?.brilliant.add(i);
+    return false;
+  }
+
+  // A background verification may supply the missing alternative, but it must confirm the same
+  // winner and mate distance (or the same clearly-winning centipawn result). It never replaces scores.
+  if (root !== original) {
+    const score = topLine.score;
+    if (!score || topLine.depth < annotationDepth()) return false;
+    if (mateBefore > 0) {
+      if (score.mate !== mateBefore) return false;
+    } else if (score.mate != null
+      ? !Number.isInteger(score.mate) || score.mate <= 0
+      : !Number.isFinite(score.cp) || score.cp / 100 < BRILLIANT_POLICY.clearlyWinningPawns) return false;
+  }
+
+  const alternativeLine = root.lines?.find(line => line.multipv === 2);
+  const alternativeMove = (alternativeLine?.pv || "").split(" ")[0];
+  if (!alternativeLine || alternativeLine.bound !== "exact"
+    || alternativeLine.depth !== topLine.depth || !alternativeMove || alternativeMove === played) return false;
+  let legal;
+  try {
+    legal = new Set(new Chess(state.positions[i - 1].fen).moves({ verbose: true })
+      .map(move => move.from + move.to + (move.promotion || "")));
+  } catch { return false; }
+  if (!legal.has(played) || !legal.has(alternativeMove)) return false;
+
+  const alternative = alternativeLine.score;
   if (!alternative) return false;
-  if (alternative.mate != null) return alternative.mate < 0;
-  return Number.isFinite(alternative.cp) && alternative.cp / 100 < BRILLIANT_POLICY.alternativeWinningPawns;
+  if (alternative.mate != null) return Number.isInteger(alternative.mate) && alternative.mate < 0;
+  return Number.isFinite(alternative.cp)
+    && alternative.cp / 100 < BRILLIANT_POLICY.alternativeWinningPawns;
 }
 // Identifies a search context (position, history, build and search settings) so an extra annotation
 // search is only ever used for exactly the review it was made for.
@@ -1782,7 +1855,7 @@ function classifyMove(i, mover, isTop, book, std, loss, wpDrop, state = S) {
   const beforeMate = decisionMate(i, "best", mover, state), afterMate = decisionMate(i, "played", mover, state);
   const soundMate = !(beforeMate > 0) || (afterMate > 0 && keepMating(i));
   // Legal exchange searches are needed only after the cheap scoring conditions pass.
-  if (soundMate && brilliantEligible(i, mover, std, wpDrop, state) && _sacAt(i, state)) return "brilliant";
+  if (soundMate && brilliantEligible(i, mover, std, wpDrop, state)) return "brilliant";
 
   // Great — an only-good move that capitalises on the opponent's mistake/blunder.
   if (!previousMiss && wasNotMateRel(0) && notMateRel && std[i] === "excellent"
@@ -1849,6 +1922,7 @@ function classifyVariationMoves() {
     bests,
     settings: S.settings, players: S.players, openingHeader: S.openingHeader,
     _sacCache: [...S._sacCache.slice(0, branch + 1), ...nodes.map(p => p._sac)],
+    _offers: [...(S._offers || []).slice(0, branch + 1), ...nodes.map(p => p._offer)],
     _forcedCache: [...S._forcedCache.slice(0, branch + 1), ...nodes.map(p => p._forced)],
     // The shared prefix is the same positions, so it reuses the mainline's motif detections.
     motifs: S.motifs?.slice(0, branch + 1),
@@ -1861,6 +1935,7 @@ function classifyVariationMoves() {
     p.classif = state.classif[ply];
     p.moveGrade = state.moveGrades[ply];
     p._sac = state._sacCache[ply];
+    p._offer = state._offers?.[ply] || null;
     p._forced = state._forcedCache[ply];
   });
 }
@@ -1899,8 +1974,10 @@ function _sacAt(i, state = S) {
   if (state._sacCache[i] !== undefined) return state._sacCache[i];
   const p = state.positions[i];
   let v = false;
+  const offer = {};
   if (p) v = isSacrifice({ before: state.positions[i - 1].fen, after: p.fen,
-    prior: state.positions[i - 2]?.fen, color: p.color, captured: p.captured, from: p.from, promotion: p.promotion });
+    prior: state.positions[i - 2]?.fen, color: p.color, captured: p.captured, from: p.from, promotion: p.promotion }, offer);
+  (state._offers ??= [])[i] = v ? offer : null;
   state._sacCache[i] = v;
   return v;
 }
@@ -1952,7 +2029,9 @@ function classifyLine(state) {
   state.annotationEvidence = new Array(N + 1).fill(null);
   // Plies whose Great / won-position Brilliant would be decided by a runner-up line the review lacks.
   state.annotationWanted = { great: new Set(), brilliant: new Set() };
-  if (!state._sacCache || state._sacCache.length !== N + 1) { state._sacCache = new Array(N + 1).fill(undefined); state._forcedCache = new Array(N + 1).fill(undefined); }
+  state.brilliantChecks = [];
+  if (!state._sacCache || state._sacCache.length !== N + 1) { state._sacCache = new Array(N + 1).fill(undefined); state._offers = new Array(N + 1); state._forcedCache = new Array(N + 1).fill(undefined); }
+  else if (!state._offers || state._offers.length !== N + 1) state._offers = new Array(N + 1);
 
   // Per-ply inputs for the classifier. It only ever looks BACKWARDS, so one forward pass to fill
   // std/loss/isTop is enough; a second pass assigns the final category.
@@ -4245,7 +4324,7 @@ function rescoreLiveGame() {
   S.liveGen = (S.liveGen || 0) + 1;
   S.evals = new Array(S.total + 1).fill(null);
   S.bests = new Array(S.total + 1).fill(null);
-  S._sacCache = []; S._forcedCache = []; S._panelCache = null;
+  S._sacCache = []; S._offers = []; S._forcedCache = []; S._panelCache = null;
   S.liveError = null;
   S.analyzing = false;
   computeDerived();
@@ -5261,6 +5340,8 @@ function playedMoveExplanation(ply) {
       beforeFen: S.positions[ply - 1].fen,
       afterFen: S.positions[ply].fen,
       category: S.classif[ply],
+      brilliantOffer: S._offers?.[ply] || null,
+      playedScore: S.annotationEvidence?.[ply]?.played || null,
       earlierFens: S.positions.slice(Math.max(0, ply - 13), ply - 1).map(position => position.fen),
       viewerSide: S.playerKnown === true ? S.meSide : null,
       beforeScore: S.evals[ply - 1], afterScore: S.evals[ply],
@@ -10290,7 +10371,7 @@ async function startAnalysis() {
   S.activeEngineBuild = null;
   S.evals = new Array(S.total + 1).fill(null);
   S.bests = new Array(S.total + 1).fill(null);
-  S._sacCache = []; S._forcedCache = []; S._panelCache = null;
+  S._sacCache = []; S._offers = []; S._forcedCache = []; S._panelCache = null;
   S.progress = 0;
   S.completed = 0;
   S.analysisError = null;
@@ -10753,7 +10834,7 @@ async function applyGame(payload) {
   S.total = S.positions.length - 1;
   S.evals = new Array(S.total + 1).fill(null);
   S.bests = new Array(S.total + 1).fill(null);
-  S._sacCache = []; S._forcedCache = []; S._panelCache = null;
+  S._sacCache = []; S._offers = []; S._forcedCache = []; S._panelCache = null;
   S.progress = 0;
   S.completed = 0;
   S.analysisError = null;
