@@ -261,3 +261,127 @@ body:has(#analyzeCurrent) .badge { background:#23313c; color:#c0cdd5; }
   .tab { flex:1; padding-inline:6px; font-size:11.5px; }
   .cards { grid-template-columns:repeat(auto-fit,minmax(138px,1fr)); }
 }
+
+
+/* Mobile navigation: expose the section rail as a thumb-sized bottom bar instead of hiding it. */
+@media (max-width:1099.98px), (max-height:599.98px) {
+  .section-rail-mount {
+    display:block !important;
+    position:fixed;
+    inset:auto 0 0;
+    width:100vw;
+    height:0;
+    pointer-events:none;
+    z-index:70;
+  }
+
+  .section-rail {
+    position:fixed !important;
+    left:50% !important;
+    right:auto !important;
+    top:auto !important;
+    bottom:calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    transform:translateX(-50%) !important;
+    width:min(420px, calc(100vw - 20px)) !important;
+    height:auto !important;
+    min-height:60px;
+    flex-direction:row;
+    justify-content:space-around;
+    align-items:center;
+    gap:2px;
+    padding:7px 6px;
+    border-radius:15px;
+    background:color-mix(in oklab,var(--panel) 96%,transparent);
+    box-shadow:0 12px 38px -24px rgba(0,0,0,.9);
+  }
+
+  .section-rail-spark,
+  .section-rail-thread { display:none; }
+
+  .section-btn {
+    flex:1;
+    min-width:0;
+    padding:5px 1px;
+    gap:3px;
+    font-size:8px;
+    letter-spacing:0;
+  }
+
+  .section-btn-disc {
+    width:29px;
+    height:29px;
+    border-radius:9px;
+  }
+
+  .stage.auto {
+    padding-bottom:calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* The Library trigger becomes a visible touch target above the bottom navigation. */
+  .library-rail {
+    left:8px;
+    top:auto;
+    bottom:calc(82px + env(safe-area-inset-bottom, 0px));
+    width:44px !important;
+    height:44px;
+    align-items:stretch;
+    z-index:68;
+  }
+
+  .lib-tab {
+    top:0;
+    left:0;
+    transform:none;
+    flex-direction:row;
+    gap:7px;
+    padding:10px;
+    border:1px solid var(--line);
+    border-radius:11px;
+    background:var(--panel);
+    box-shadow:0 8px 24px -18px rgba(0,0,0,.9);
+    opacity:1;
+  }
+
+  .lib-tab-txt {
+    writing-mode:horizontal-tb;
+    font-size:10px;
+    letter-spacing:.04em;
+  }
+
+  .library-rail:hover .lib-tab { opacity:1; }
+  .library-rail.open .lib-tab { opacity:0 !important; }
+
+  .library-rail.open {
+    width:44px !important;
+    height:44px;
+  }
+
+  .lib-panel {
+    top:auto;
+    bottom:50px;
+    left:0;
+    width:min(288px, calc(100vw - 24px));
+    height:min(68dvh, 520px);
+    border:1px solid var(--line);
+    border-radius:13px;
+    box-shadow:0 20px 54px -30px rgba(0,0,0,.9);
+  }
+}
+
+@media (max-width:420px) {
+  .section-rail {
+    width:calc(100vw - 16px) !important;
+    min-height:56px;
+    padding:6px 4px;
+  }
+
+  .section-btn-disc {
+    width:27px;
+    height:27px;
+  }
+
+  .section-btn svg {
+    width:16px;
+    height:16px;
+  }
+}
