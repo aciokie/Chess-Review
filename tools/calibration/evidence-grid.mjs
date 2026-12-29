@@ -21,6 +21,21 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ENGINES = ['sf18', 'sf19lite', 'sf19full'];
 const DEPTHS = Array.from({ length: 15 }, (_, i) => 8 + i);   // 8..22, the Engine-tab slider range
 const CHUNK_MINUTES = 45;
+// CPU-protection duty cycle: search continuously for WORK_HOURS, then idle REST_HOURS so the
+// machine cools, and repeat. The idle is a plain sleep - between chunks the search workers have
+// already exited, so the CPU sits near 0% for the whole rest. Both are tunable constants; the grid
+// is resumable, so whenever it runs next it picks up exactly where it left off.
+const WORK_HOURS = 24, REST_HOURS = 3;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let workPeriodStart = Date.now();
+async function observeDutyCycle() {
+  if (Date.now() - workPeriodStart < WORK_HOURS * 3600 * 1000) return;
+  const resumeAt = new Date(Date.now() + REST_HOURS * 3600 * 1000);
+  console.log(`[rest] ${WORK_HOURS}h of continuous work done - idling ${REST_HOURS}h so the CPU cools; resuming ~${resumeAt.toISOString()}`);
+  await sleep(REST_HOURS * 3600 * 1000);
+  workPeriodStart = Date.now();
+  console.log('[rest] idle over - resuming the grid');
+}
 
 // Shallow first (a depth-8 cohort pass is minutes; depth 22 is a day), and within a depth the
 // fastest engine first, so the cheap models and the first end-to-end proof land earliest.
@@ -67,6 +82,7 @@ for (const cell of plan) {
       chunk++;
       console.log(`[run] ${label} chunk ${chunk}: ${s.sidesComplete}/${s.sides} sides, ${s.missing} lookups missing`);
       s = await run({ minutes: CHUNK_MINUTES });
+      await observeDutyCycle();
     }
     await build();
     built++;
