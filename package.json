@@ -22,9 +22,11 @@
   "devDependencies": {
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^26.1.0",
-    "web-ext": "^10.7.0"
+    "web-ext": "^10.7.0",
+    "playwright-core": "^1.66.1"
   },
   "overrides": {
     "shell-quote": "^1.12.0"
   }
 }
+

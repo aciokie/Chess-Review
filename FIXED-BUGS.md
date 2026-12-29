@@ -19,6 +19,48 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2026-12-29 — browser-test tooling: undeclared playwright-core, a package.json BOM (INCIDENT), broken system Chrome
+
+### 35. Every browser harness died with `Cannot find module 'playwright-core'`
+- **What was broken:** the `tmp-ext-test/` browser harnesses (and the documented
+  `chromium.launchPersistentContext` pattern) import `playwright-core`, but it was never a
+  devDependency — the harnesses only worked while an untracked manual install happened to exist.
+  After a dependency refresh, every harness run threw `Cannot find module 'playwright-core'`.
+- **How it hid:** the scratch harnesses are gitignored and nothing in `tests/` imports the module,
+  so `npm test` and CI never exercised it. The module had been installed by hand at some point, and
+  its absence only surfaced when a fresh `node_modules` met the harnesses again.
+- **How it was fixed:** `playwright-core@^1.66.1` added to `devDependencies` and installed, plus the
+  bundled browsers fetched once with `npx playwright install chromium` (Chrome for Testing 161 +
+  headless shell + ffmpeg).
+- **How it was verified:** `import('playwright-core')` resolves; `chromium.launch()` opens a page;
+  and the full documented pattern — Chrome + `launchPersistentContext` + `--load-extension` +
+  isolated profile — loads the packaged extension and brings up its MV3 service worker
+  (`tmp-ext-test/pw-proof.mjs`; extension id resolved). `npm run check:imports` stays green.
+
+### INCIDENT: a PowerShell redirect left a BOM in `package.json`, breaking `npm run build`
+- **What was broken:** `package.json` began with a UTF-8 BOM (`EF BB BF`). `npm` and `require()`
+  tolerate it, but `scripts/package.mjs` does `JSON.parse(await readFile('package.json', 'utf8'))` —
+  BOM and all — so the release build threw `SyntaxError: Unexpected token` at the version read.
+- **What went wrong:** a `Get-Content | -replace | Out-File -Encoding utf8` round-trip of the file
+  (PowerShell 5.1 writes UTF-8 **with BOM** — the same redirect family AGENTS.md already warns
+  writes UTF-16). Self-inflicted during this session's playwright fix; caught by checking the
+  working tree before committing, so it never reached `main`.
+- **How it was fixed:** the 3 BOM bytes stripped byte-surgically with a Node one-liner (content and
+  line endings otherwise untouched).
+- **How it was verified:** `JSON.parse(fs.readFileSync('package.json','utf8'))` succeeds again and
+  `npm pkg get devDependencies.playwright-core` still resolves. Rule reinforced in AGENTS.md: never
+  round-trip tracked text files through PowerShell redirection — use the write/edit tools.
+
+### Machine note (not a repo bug): this machine's system Chrome is half-updated and cannot launch
+`chrome.exe` is pinned to a gutted `153.0.8010.37` version directory that is missing `icudtl.dat`,
+so every launch — with or without Playwright — dies with `Invalid file descriptor to ICU data
+received` (a complete `159.0.8154.59` directory sits unused beside it). This is a stuck Chrome
+update on the machine, not a repository defect; the fix is to reinstall/finish updating Chrome.
+Until then the healthy bundled Chrome for Testing (`%LOCALAPPDATA%\ms-playwright\chromium-*`) works
+for both plain launches and the extension pattern, and `browser-smoke.mjs` honors `CHROME_PATH`.
+
+---
+
 ## 2026-12-28 — calibration evidence harness: per-cell collection, SF19-Full support, batched durability
 
 ### 34. The per-search fsync throttled evidence collection to ~1/7 of the engine's real speed
