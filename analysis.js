@@ -2377,9 +2377,29 @@ function buildUI() {
   const movesBody = el("div", { class: "panel-body", id: "movesBody" });
   const movesCount = el("span", { class: "count", id: "movesCount" });
   const movesFoot = el("div", { class: "moves-foot", id: "movesFoot", hidden: true });
+  const moveFilterButton = (filter, label) => el("button", {
+    type: "button", class: "move-filter", "data-move-filter": filter,
+    "aria-pressed": String(filter === "all"), onclick: () => setMoveFilter(filter),
+  }, el("span", { class: "move-filter-label" }, label), el("span", { class: "move-filter-count" }, "0"));
+  const movesTools = el("div", { class: "moves-tools", id: "movesTools", role: "toolbar", "aria-label": "Move filters" },
+    el("div", { class: "move-filter-group" },
+      moveFilterButton("all", "All"),
+      moveFilterButton("errors", "Errors"),
+      moveFilterButton("mistakes", "Mistakes"),
+      moveFilterButton("blunders", "Blunders"),
+    ),
+    el("div", { class: "move-issue-nav" },
+      el("button", { type: "button", class: "move-issue-btn", "data-move-issue": "previous",
+        "aria-label": "Previous critical move", title: "Previous critical move",
+        onclick: () => navigateCriticalMove(-1) }, "‹"),
+      el("button", { type: "button", class: "move-issue-btn", "data-move-issue": "next",
+        "aria-label": "Next critical move", title: "Next critical move",
+        onclick: () => navigateCriticalMove(1) }, "›"),
+    ),
+  );
   const movesPanel = el("div", { class: "panel moves-panel" },
     el("div", { class: "panel-head" }, el("h3", {}, "Moves"), movesCount),
-    movesBody, movesFoot,
+    movesTools, movesBody, movesFoot,
   );
 
   const coachMount = el("div", { id: "coachMount", class: "coach-mount" });
@@ -2484,7 +2504,7 @@ function buildUI() {
   UI = {
     meta: document.getElementById("meta"), settings, canvas, boardWrap,
     playerTop, playerBot, controls, coach: coachMount, evalbar: evalbarMount,
-    review: reviewMount, movesBody, movesCount, movesFoot,
+    review: reviewMount, movesBody, movesCount, movesTools, movesFoot,
     graph: graphMount, graphFoot, stats: statsMount, engine: engineMount,
     libRail, libControls, libList, libCount, libPanel: libRail.querySelector(".lib-panel"), saveStatus,
     sectionRail: sectionRailMount, playstyle: playstyleMount,
@@ -6420,6 +6440,87 @@ function highlightCurrentMove(forceScroll = false) {
 let _movesSig = null;
 let _movesClassSig = null;
 let _varSig = null;
+
+// Move filters are presentation-only: they never modify the PGN, score, classifications or review data.
+const MOVE_FILTER_CLASSES = Object.freeze({
+  errors: new Set(["inacc", "mistake", "miss", "blunder"]),
+  mistakes: new Set(["mistake", "miss"]),
+  blunders: new Set(["blunder"]),
+});
+let activeMoveFilter = "all";
+function moveMatchesFilter(ply, filter = activeMoveFilter) {
+  if (filter === "all") return true;
+  const classes = MOVE_FILTER_CLASSES[filter];
+  return !!classes && classes.has(S.classif[ply]);
+}
+function moveFilterCount(filter) {
+  if (filter === "all") return Math.max(0, S.total || 0);
+  const classes = MOVE_FILTER_CLASSES[filter];
+  if (!classes) return 0;
+  let count = 0;
+  for (let ply = 1; ply <= (S.total || 0); ply++) if (classes.has(S.classif[ply])) count++;
+  return count;
+}
+function criticalMovePlies() {
+  const classes = MOVE_FILTER_CLASSES.errors;
+  const limit = Math.max(0, Math.min(S.total || 0, mainlineNavigationLimit()));
+  const plies = [];
+  for (let ply = 1; ply <= limit; ply++) if (classes.has(S.classif[ply])) plies.push(ply);
+  return plies;
+}
+function renderMovesTools() {
+  if (!UI.movesTools) return;
+  for (const button of UI.movesTools.querySelectorAll("[data-move-filter]")) {
+    const filter = button.dataset.moveFilter;
+    const active = filter === activeMoveFilter;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+    const count = button.querySelector(".move-filter-count");
+    if (count) count.textContent = String(moveFilterCount(filter));
+  }
+  const issues = criticalMovePlies();
+  for (const button of UI.movesTools.querySelectorAll("[data-move-issue]")) button.disabled = issues.length === 0;
+}
+function setMoveFilter(filter) {
+  if (filter !== "all" && !MOVE_FILTER_CLASSES[filter]) return;
+  activeMoveFilter = filter;
+  renderMovesTools();
+  refreshMoveFilter();
+}
+function navigateCriticalMove(direction) {
+  const issues = criticalMovePlies();
+  if (!issues.length) return;
+  const current = Number.isInteger(S.idx) ? S.idx : 0;
+  const target = direction < 0
+    ? [...issues].reverse().find(ply => ply < current) ?? issues[issues.length - 1]
+    : issues.find(ply => ply > current) ?? issues[0];
+  gotoMainline(target);
+}
+function refreshMoveFilter() {
+  if (!UI.movesBody) return;
+  const list = UI.movesBody.querySelector(".movelist");
+  if (!list) return;
+  const cells = [...list.querySelectorAll(".ml-move[data-ply]")];
+  let visible = 0;
+  for (const cell of cells) {
+    const show = moveMatchesFilter(Number(cell.dataset.ply));
+    cell.hidden = !show;
+    if (show) visible++;
+  }
+  for (const row of list.querySelectorAll(".ml-pair")) {
+    const rowCells = [...row.querySelectorAll(":scope > .ml-move[data-ply]")];
+    if (rowCells.length) row.hidden = !rowCells.some(cell => !cell.hidden);
+  }
+  let empty = UI.movesBody.querySelector(".moves-filter-empty");
+  if (activeMoveFilter !== "all" && !visible) {
+    if (!empty) {
+      empty = el("div", { class: "moves-filter-empty", role: "status" }, "No moves match this filter yet.");
+      UI.movesBody.append(empty);
+    }
+    empty.hidden = false;
+  } else if (empty) empty.hidden = true;
+}
+
 // The move-list design lives in the panel's data-design attribute; the stylesheet hides the
 // heading/footer for the modern designs (upstream removes those nodes — this fork's fixed skeleton
 // is switched by CSS instead, which keeps the count element alive for the analysis flush).
@@ -6434,6 +6535,8 @@ function updateMovesDesign() {
 function renderMoves() {
   updateMovesDesign();
   const isExplore = S.meta?.explore === true;
+  if (UI.movesTools) UI.movesTools.hidden = !!S.blank || isExplore || !!(S.analysisMode && S.variation);
+  renderMovesTools();
   if (isExplore && S.variation) {
     // In explore mode, show the variation moves
     const v = S.variation;
@@ -6497,7 +6600,7 @@ function renderMoves() {
       }
       _movesClassSig = classSig;
     }
-    highlightCurrentMove(); renderVarBlocks(); return;
+    highlightCurrentMove(); renderVarBlocks(); refreshMoveFilter(); renderMovesTools(); return;
   }
   _movesSig = sig;
   _movesClassSig = classSig;
@@ -6517,6 +6620,8 @@ function renderMoves() {
   // Book moves are now shown in the Accuracy breakdown (expanded), no longer here in "Moves".
   UI.movesFoot.hidden = true;
   renderVarBlocks();
+  refreshMoveFilter();
+  renderMovesTools();
   // auto-scroll to the current move
   highlightCurrentMove(true);
 }
