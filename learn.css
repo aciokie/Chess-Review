@@ -707,3 +707,19 @@
   .learn-library-row { gap: 10px; }
   .learn-resume { margin: 12px 0 0; }
 }
+
+
+/* Personal mistake training */
+.learn-mistake-training .learn-hero { max-width: 900px; }
+.learn-mistake-training .learn-hero .learn-button { margin-top: 8px; }
+.learn-mistake-training .learn-stats { grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); }
+.learn-mistake-list { display: grid; gap: 10px; }
+.learn-mistake-list .learn-library-row { margin: 0; }
+.learn-mistake-themes { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 10px; }
+.learn-mistake-theme { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.learn-mistake-theme strong { text-transform: capitalize; }
+.learn-mistake-theme span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .learn-mistake-training .learn-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 16px; }
+  .learn-mistake-list .learn-library-row { align-items: flex-start; }
+}
