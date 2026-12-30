@@ -7,6 +7,7 @@ import {
 import {Chess} from '../lib/chess.js';
 
 const now=Date.UTC(2026,0,1);
+const DAY=24*60*60*1000;
 const game=[
   {fen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'},
   {fen:'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',color:'w',san:'e4',from:'e2',to:'e4'}
@@ -56,7 +57,6 @@ test('spaced repetition increases intervals after clean recall and resets after 
   assert.equal(data.items[0].streak,0);
   assert.equal(data.items[0].status,'learning');
   assert.equal(data.items[0].intervalDays,0.25);
-  function DAY(){};
 });
 
 test('due queue sorts severe and overdue errors first and reports useful totals',()=>{
