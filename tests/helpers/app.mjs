@@ -37,6 +37,7 @@ import { trimLibrary } from '../../lib/library-capacity.js';
 import { explainMove, explanationPv } from '../../lib/move-explanation.js';
 import { gameStatistics, gamePhases } from '../../lib/game-statistics.js';
 import { createLibraryStore } from '../../lib/library-store.js';
+import { MISTAKE_TRAINING_KEY,collectReviewMistakes,mergeReviewMistakes } from '../../lib/learning/mistake-training.js';
 
 // Execute the real application in a DOM, stubbing only browser/engine boundaries.
 // Automatic startup and imports are omitted; production needs no test exports.
@@ -82,6 +83,7 @@ createTranslator, loadLanguage, LANGUAGES, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KE
     PANEL_DESIGNS, panelDesign, normalizePanelDesigns, UI_SETUPS, BUTTON_PREVIEW_VERSION,
     isComparableBuild, scoreText, createLibraryImport, trimLibrary, explainMove, explanationPv, gameStatistics, gamePhases,
      createLibraryStore: options => createLibraryStore({...options, localOnly: true}),
+    MISTAKE_TRAINING_KEY,collectReviewMistakes,mergeReviewMistakes,
     Engine: class { constructor() { throw Error('Unexpected real engine'); } },
     fetch: async () => { throw Error('Unexpected network access'); },
     requestAnimationFrame: () => 0, cancelAnimationFrame() {},

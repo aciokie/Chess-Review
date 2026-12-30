@@ -45,6 +45,7 @@ import { BUTTON_PREVIEW_VERSION } from "./lib/button-preview.js";
 import { createLibraryImport } from "./lib/library-import.js";
 import { LIBRARY_LIMIT } from "./lib/library-capacity.js";
 import { createLibraryStore, LIBRARY_REVISION_KEY, ANALYSIS_CACHE_LIMIT } from "./lib/library-store.js";
+import { MISTAKE_TRAINING_KEY, collectReviewMistakes, mergeReviewMistakes } from "./lib/learning/mistake-training.js";
 
 // Development-only diagnostics for game identity / cache routing. Silent in production; enable by
 // opening the page with ?debug (analysis.html?debug#<job>) or setting globalThis.CHESS_REVIEW_DEBUG.
@@ -9065,6 +9066,31 @@ function practiceSpots() {
   }
   return out;
 }
+
+// Persist the positions that made this review difficult. A stable game/ply key prevents
+// repeated library saves or background annotation refreshes from creating duplicate cards.
+function saveReviewMistakesForCurrentGame() {
+  const gameId=currentGameId();
+  if(!gameId||S._mistakeTrainingSavedGame===gameId)return Promise.resolve(0);
+  if(S._mistakeTrainingSavePromise?.gameId===gameId)return S._mistakeTrainingSavePromise.promise;
+  const entries=collectReviewMistakes({
+    gameId,pgn:S.pgn,player:S.meSide,positions:S.positions,classifications:S.classif,
+    bests:S.bests,motifs:S.motifs,opening:S.opening?.name||'',date:S.headers.UTCDate||S.headers.Date||'',
+    url:S.meta?.url||'',now:Date.now()
+  });
+  if(!entries.length){S._mistakeTrainingSavedGame=gameId;return Promise.resolve(0);}
+  const write=async()=>{
+    const saved=(await browserAPI.storage.local.get(MISTAKE_TRAINING_KEY))[MISTAKE_TRAINING_KEY];
+    const merged=mergeReviewMistakes(saved,entries);
+    await browserAPI.storage.local.set({[MISTAKE_TRAINING_KEY]:merged});
+    S._mistakeTrainingSavedGame=gameId;
+    return entries.length;
+  };
+  const locks=globalThis.navigator?.locks;
+  const promise=(locks?.request?locks.request('chess-review-mistake-training',write):write());
+  S._mistakeTrainingSavePromise={gameId,promise};
+  return promise.finally(()=>{if(S._mistakeTrainingSavePromise?.promise===promise)S._mistakeTrainingSavePromise=null;});
+}
 function startPractice() {
   if (S.analyzing || S.practice) return;
   if (S.analysisMode) exitAnalysis();
@@ -9717,6 +9743,9 @@ function saveToLibrary() {
     // offers a retry and closing the tab warns that a review is still unsaved.
     const pendingKey = S.meta?.gameId ? "game:" + id : "pgn:" + S.pgn;
     const snapshot = { id, pendingKey, rec, writes, noMistakes, failed: false };
+    // Mistake training is independent of the game library save: a storage failure in
+    // either path must not discard the other. Repeated saves are deduplicated by game/ply.
+    saveReviewMistakesForCurrentGame().catch(error=>console.warn("[Chess Review] mistake training save failed",error));
     _pendingReviewSaves.set(pendingKey, snapshot);
     renderReviewSaveStatus();
     return persistReviewSnapshot(snapshot);
