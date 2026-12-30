@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MISTAKE_TRAINING_KEY,collectReviewMistakes,normalizeMistakeTraining,mergeReviewMistakes,
+  MISTAKE_TRAINING_KEY,collectReviewMistakes,mergeReviewMistakes,
   dueMistakes,mistakeTrainingStats,recordMistakeReview,MistakeTrainingStore
 } from '../lib/learning/mistake-training.js';
 import {Chess} from '../lib/chess.js';

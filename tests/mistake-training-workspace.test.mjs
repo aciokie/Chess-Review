@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {LearningWorkspace} from '../lib/learning/workspace.js';
-import {MISTAKE_TRAINING_KEY,mergeReviewMistakes} from '../lib/learning/mistake-training.js';
+import {MISTAKE_TRAINING_KEY} from '../lib/learning/mistake-training.js';
 
 const fen='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const storageSeed={schema:1,items:[{id:'game#1',gameId:'game',ply:1,category:'blunder',severity:3,fen,solution:['e2e4','e7e5'],themes:['fork'],createdAt:Date.now(),lastSeenAt:Date.now(),dueAt:0,reviewCount:0,attempts:0,correctReviews:0,failedReviews:0,assistedReviews:0,mistakeCount:0,streak:0,intervalDays:0,status:'learning'}]};
