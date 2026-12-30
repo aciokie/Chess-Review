@@ -9071,24 +9071,26 @@ function practiceSpots() {
 // repeated library saves or background annotation refreshes from creating duplicate cards.
 function saveReviewMistakesForCurrentGame() {
   const gameId=currentGameId();
-  if(!gameId||S._mistakeTrainingSavedGame===gameId)return Promise.resolve(0);
-  if(S._mistakeTrainingSavePromise?.gameId===gameId)return S._mistakeTrainingSavePromise.promise;
+  if(!gameId)return Promise.resolve(0);
   const entries=collectReviewMistakes({
     gameId,pgn:S.pgn,player:S.meSide,positions:S.positions,classifications:S.classif,
     bests:S.bests,motifs:S.motifs,opening:S.opening?.name||'',date:S.headers.UTCDate||S.headers.Date||'',
     url:S.meta?.url||'',now:Date.now()
   });
-  if(!entries.length){S._mistakeTrainingSavedGame=gameId;return Promise.resolve(0);}
+  const signature=entries.map(item=>item.id+':'+item.category+':'+item.solution.join(',')).join('|');
+  if(S._mistakeTrainingSavedGame===gameId&&S._mistakeTrainingSignature===signature)return Promise.resolve(0);
+  if(S._mistakeTrainingSavePromise?.gameId===gameId&&S._mistakeTrainingSavePromise?.signature===signature)return S._mistakeTrainingSavePromise.promise;
+  if(!entries.length){S._mistakeTrainingSavedGame=gameId;S._mistakeTrainingSignature=signature;return Promise.resolve(0);}
   const write=async()=>{
     const saved=(await browserAPI.storage.local.get(MISTAKE_TRAINING_KEY))[MISTAKE_TRAINING_KEY];
     const merged=mergeReviewMistakes(saved,entries);
     await browserAPI.storage.local.set({[MISTAKE_TRAINING_KEY]:merged});
-    S._mistakeTrainingSavedGame=gameId;
+    S._mistakeTrainingSavedGame=gameId;S._mistakeTrainingSignature=signature;
     return entries.length;
   };
   const locks=globalThis.navigator?.locks;
   const promise=(locks?.request?locks.request('chess-review-mistake-training',write):write());
-  S._mistakeTrainingSavePromise={gameId,promise};
+  S._mistakeTrainingSavePromise={gameId,signature,promise};
   return promise.finally(()=>{if(S._mistakeTrainingSavePromise?.promise===promise)S._mistakeTrainingSavePromise=null;});
 }
 function startPractice() {
