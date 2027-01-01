@@ -19,6 +19,33 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2027-01-01 — calibration grid: a pathological endgame position livelocked a cell (INCIDENT, recovered)
+
+### 36. sf18-d19 could never finish: a depth-19 monster search restarts from zero every chunk
+- **What was broken:** the grid's 45-minute chunks turned a slow search into a **livelock**. The last
+  29 straggler lookups of sf18-d19 sit in the cohort's final game, whose ply-89 position is a bare
+  kings-and-pawns endgame (`8/8/p1Pk4/P6K/7P/1p6/8/8 b`) — with 5 men and no pieces to prune, a
+  fixed-depth search must play out every line, so depth 19 there can legitimately run for **hours**
+  while middlegame positions at the same depth take ~0.1 s. Every chunk killed the monster at its
+  deadline and the next chunk restarted it from zero: **zero new cache rows for 85+ minutes** and the
+  cell could never complete, no matter how many chunks ran.
+- **How it hid:** the grid had completed 33 cells — including two 9-hour ones — without meeting a
+  monster, so the 45-minute default looked safe. The frozen log tail looked like a crash or a stall;
+  the tell was the **cache row count (+0 for 85 min) while the driver and one worker stayed alive
+  burning ~0.4 cores** — a live search, not a dead one.
+- **How it was fixed:** `evidence-grid.mjs` grew a `--minutes N` flag (default 45) that widens the
+  chunk deadline, and the grid was relaunched with `--minutes 300` so one uninterrupted window can
+  carry the search to completion. The search protocol is untouched — same engine, depth, Hash,
+  keys; only the chunk wall moved. The same remedy applies ahead of the deep d20–d22 cells, whose
+  monster positions would be even more expensive.
+- **How it was verified:** the stuck lookups were identified exactly by recomputing search keys from
+  the dataset against the durable cache (`tmp-ext-test/find-stragglers.mjs`: 29 missing best-lookups,
+  all in game `SHGf5dt0`, first at ply 89, FEN printed) — not guessed. The relaunched chunk prints the
+  300-minute deadline and the search runs. Kill + resume is lossless by design, so no durable work
+  was lost at any point; the recovery cost only the in-flight attempts.
+
+---
+
 ## 2026-12-29 — browser-test tooling: undeclared playwright-core, a package.json BOM (INCIDENT), broken system Chrome
 
 ### 35. Every browser harness died with `Cannot find module 'playwright-core'`

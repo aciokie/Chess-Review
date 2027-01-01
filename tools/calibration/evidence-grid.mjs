@@ -21,6 +21,11 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ENGINES = ['sf18', 'sf19lite', 'sf19full'];
 const DEPTHS = Array.from({ length: 15 }, (_, i) => 8 + i);   // 8..22, the Engine-tab slider range
 const CHUNK_MINUTES = 45;
+// A cell whose last straggler is a pathological position (a bare K+P endgame at depth 19+ can
+// search for hours while middlegame positions take ~0.1 s) LIVELOCKS under short chunks: every
+// chunk kills the monster search at the deadline and the next chunk restarts it from zero, so the
+// cell can never finish. --minutes N widens the chunk window (the deadline is still enforced,
+// just later) so one uninterrupted window can carry a long search to completion.
 // CPU-protection duty cycle: search continuously for WORK_HOURS, then idle REST_HOURS so the
 // machine cools, and repeat. The idle is a plain sleep - between chunks the search workers have
 // already exited, so the CPU sits near 0% for the whole rest. Both are tunable constants; the grid
@@ -49,12 +54,13 @@ const exists = async (f) => { try { await access(f); return true; } catch { retu
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 && args[i + 1] ? args[i + 1] : fallback; };
+const chunkMinutes = Number(opt('minutes', CHUNK_MINUTES));
 const limit = opt('limit', null);
 const dryRun = args.includes('--dry-run');
 const plan = limit ? CELLS.slice(0, Number(limit)) : CELLS;
 
 if (dryRun) {
-  console.log(`plan: ${plan.length} cells (shallow-first), ${CHUNK_MINUTES}-minute chunks`);
+  console.log(`plan: ${plan.length} cells (shallow-first), ${chunkMinutes}-minute chunks`);
   for (const c of plan) console.log(`  ${cellLabel(c.engine, c.depth)}${reusePublished(c.engine, c.depth) ? '  [reuse published SF19-Lite d22 evidence]' : ''}`);
   process.exit(0);
 }
@@ -81,7 +87,7 @@ for (const cell of plan) {
     while (!s.complete) {
       chunk++;
       console.log(`[run] ${label} chunk ${chunk}: ${s.sidesComplete}/${s.sides} sides, ${s.missing} lookups missing`);
-      s = await run({ minutes: CHUNK_MINUTES });
+      s = await run({ minutes: chunkMinutes });
       await observeDutyCycle();
     }
     await build();
