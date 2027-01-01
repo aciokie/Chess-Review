@@ -15806,5 +15806,67 @@
     "mateFine": false,
     "book": true,
     "forced": true
+  },
+  "cells": {
+    "schema": "chess-review-calibration-cells-v1",
+    "generatedAt": "2027-01-01T11:20:03.409Z",
+    "files": {
+      "sf18": {
+        "file": "data/calibration-cells-sf18.json.gz",
+        "sha256": "4ed7c0c058ee9b1563034218e322624fb9f28ce6b67ff2b6c0ab09c4112af6c5",
+        "cells": 11
+      },
+      "sf19lite": {
+        "file": "data/calibration-cells-sf19lite.json.gz",
+        "sha256": "f2440d3034fb79035068d48e68f6bfd42b037a16db4f9269fedfaddfe26ad8b4",
+        "cells": 11
+      },
+      "sf19full": {
+        "file": "data/calibration-cells-sf19full.json.gz",
+        "sha256": "8eb7c532a0234c035f1cce93a8acc9051f7657bd4e2468e52d6fc3f431c11595",
+        "cells": 11
+      }
+    },
+    "fittedDepths": {
+      "sf18": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "sf19lite": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "sf19full": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ]
+    }
   }
 }

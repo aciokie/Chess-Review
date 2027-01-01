@@ -16,3 +16,4 @@ fonts/*.ttf binary
 # research/data-policy.mjs pins these by sha256 over their LF bytes.
 tools/calibration/sf19-cohort.json text eol=lf
 tools/calibration-experiments/dataset-lock.json text eol=lf
+data/calibration-cells-*.json.gz binary
