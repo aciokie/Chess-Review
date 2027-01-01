@@ -18,6 +18,30 @@ export async function readCache(file) {
   if (last < bytes.length - 1) { await truncate(file, last + 1); bytes = bytes.subarray(0, last + 1); }
   return new Map(bytes.toString('utf8').split('\n').filter(Boolean).map(line => { const row = JSON.parse(line); return [row.key, row]; }));
 }
+// A WASM engine instance hangs intermittently: it spins mid-search and never returns (seen on
+// sf18-d19, FIXED-BUGS #37), while the SAME lookup completes in ~1 s on a fresh instance. The
+// watchdog closes a hung instance, replaces the handle's engine, and re-searches on fresh state.
+export const SEARCH_WATCHDOG_MS = 120000;
+export async function searchWithWatchdog(handle, freshEngine, search, history, played, budget,
+  { watchdogMs = SEARCH_WATCHDOG_MS, onWatchdog } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const engine = handle.current;
+    let timedOut = false;
+    const killer = setTimeout(() => {
+      timedOut = true;
+      try { engine.close(); } catch { /* already gone */ }
+    }, watchdogMs);
+    try {
+      return await search(engine, history, played, budget);
+    } catch (e) {
+      if (!timedOut || attempt >= 3) throw e;
+      if (onWatchdog) onWatchdog(attempt);
+      handle.current = await freshEngine();
+    } finally {
+      clearTimeout(killer);
+    }
+  }
+}
 async function main() {
   const o = args({ dataset: 'calibration-runs/smoke/dataset', out: 'calibration-runs/smoke/n20k',
     nodes: '20000', depth: null, workers: '2', games: null, engine: 'engine/stockfish-nnue.js', 'development-only': false,
@@ -67,7 +91,13 @@ async function main() {
   const flushSync = async () => { await writer.sync(); rowsSinceSync = 0; lastSyncAt = Date.now(); };
   let newSearches = 0, cacheHits = 0, done = 0, next = 0, totalNodes = 0, assigned = 0, newCompleted = 0;
   const started = performance.now(), cpuBefore = os.cpus().map(c => c.times);
-  const engines = Array.from({ length: workers }, () => new Engine(o.engine));
+  // Each worker owns a REPLACEABLE engine handle: a WASM engine instance hangs intermittently
+  // (spinning mid-search, never returning - seen on sf18-d19's game 750, FIXED-BUGS #37), and the
+  // same lookup completes in ~1 s on a fresh instance. The watchdog below kills + recreates the
+  // instance instead of losing the whole chunk to the Engine's 45-minute wall.
+  const engines = Array.from({ length: workers }, () => ({ current: new Engine(o.engine) }));
+  const freshEngine = async () => { const e = new Engine(o.engine); await e.init(config); return e; };
+  const SEARCH_WATCHDOG_MS = 120000;
   let stopping = false, killTimer;
   // A stop (deadline/SIGINT) kills the engines with work possibly in flight; under extreme
   // machine load a late engine-death rejection ("Engine exited null") can surface as an
@@ -77,17 +107,19 @@ async function main() {
   // the shutdown: swallow it. A rejection in a normal run still crashes with its real error.
   const swallowStopNoise = err => { if (!stopping) throw err; };
   process.on('unhandledRejection', swallowStopNoise);
-  const interrupted = () => { stopping = true; killTimer ||= setTimeout(() => engines.forEach(e => e.close()), 5000); };
+  const interrupted = () => { stopping = true; killTimer ||= setTimeout(() => engines.forEach(h => h.current.close()), 5000); };
   const deadlineMs = o.deadline ? Date.parse(o.deadline) : null;
   if (o.deadline && !Number.isFinite(deadlineMs)) throw Error('Invalid deadline');
   const deadlineTimer = deadlineMs == null ? null : setTimeout(interrupted, Math.max(0, deadlineMs - Date.now()));
   process.once('SIGINT', interrupted); process.once('SIGTERM', interrupted);
-  async function get(engine, history, played) {
+  async function get(handle, history, played) {
     const key = searchKey(configHash, history, played);
     if (cache.has(key)) { cacheHits++; return cache.get(key); }
     if (pending.has(key)) { cacheHits++; return pending.get(key); }
     const job = (async () => {
-      const result = await engine.search(history, played, budget);
+      const result = await searchWithWatchdog(handle, freshEngine,
+        (engine, h, p, b) => engine.search(h, p, b), history, played, budget,
+        { onWatchdog: attempt => console.log(`  watchdog: a worker search exceeded ${SEARCH_WATCHDOG_MS / 1000}s - recreating that engine (attempt ${attempt})`) });
       const row = { key, history: history.slice(), played: played || null, ...result };
       if (!o.sqlite) writeChain = writeChain.then(async () => {
         await writer.write(JSON.stringify(row) + '\n');
@@ -101,10 +133,10 @@ async function main() {
     try { return await job; } finally { pending.delete(key); }
   }
   try {
-    const identities = await Promise.all(engines.map(e => e.init(config)));
+    const identities = await Promise.all(engines.map(h => h.current.init(config)));
     await save(path.join(o.out, 'uci.json'), identities[0]);
     try {
-      await Promise.all(engines.map(async engine => {
+      await Promise.all(engines.map(async handle => {
         while (!stopping && next < games.length) {
           const game = games[next++], chess = new Chess(), history = [];
           if (o.sqlite && cache.completed(game.id)) { done++; continue; }
@@ -113,8 +145,8 @@ async function main() {
           let incomplete = false;
           for (const played of game.moves) {
             if (stopping) { incomplete = true; break; }
-            const best = await get(engine, history, null);
-            if (best.bestmove !== played) await get(engine, history, played);
+            const best = await get(handle, history, null);
+            if (best.bestmove !== played) await get(handle, history, played);
             chess.move({ from: played.slice(0, 2), to: played.slice(2, 4), promotion: played[4] });
             history.push(played);
           }
@@ -145,7 +177,7 @@ async function main() {
       projectedHours: newCompleted ? Object.fromEntries([2000, 10000, 20000].map(n => [n, n / newCompleted * elapsedSeconds / 3600])) : null,
       caveat: 'cache reuse and historical game lengths affect projections; not a worker-scaling benchmark' });
   } finally {
-    engines.forEach(e => e.close()); await writeChain; if (writer) { await writer.sync(); await writer.close(); } if (o.sqlite) cache.close();
+    engines.forEach(h => h.current.close()); await writeChain; if (writer) { await writer.sync(); await writer.close(); } if (o.sqlite) cache.close();
     clearTimeout(deadlineTimer); clearTimeout(killTimer);
     process.removeListener('SIGINT', interrupted); process.removeListener('SIGTERM', interrupted);
     process.removeListener('unhandledRejection', swallowStopNoise);

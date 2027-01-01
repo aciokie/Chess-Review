@@ -19,6 +19,51 @@ Maintenance rules (same force as the AGENTS.md workflow rules):
 
 ---
 
+## 2027-01-01 (evening) — TWO stacked stalls: a searchmoves silent hang + an engine-instance hang; watchdog + derivation
+
+### 37. sf18-d19 livelocked for 30+ hours on the last game's endgame lookups
+- **What was broken:** sf18-d19 sat at "30 lookups missing" from 13:38 on Jan 1 until the evening,
+  through multiple chunk restarts and two server crashes. **Two stacked failures**, both real:
+  1. **The searchmoves silent hang (deterministic, position-bound).** The stall lookup is ply 88's
+     *played* search (`go depth 19 searchmoves g5h5`) — a LOSING root move in a bare K+P ending:
+     with the root restricted to it, every root cutoff vanishes and the depth-19 tree explodes.
+     Live-monitored: the engine emitted its 20 handshake lines and then **zero output for 7+
+     minutes** (no info lines at all), while the *unrestricted* search of the same position
+     streamed info and finished in **1.0 s** (1.1M nodes). The searchmoves search never completed
+     in any of 10+ fresh instances × 90 s. The pre-crash grid hung on exactly this lookup at
+     13:38 — two hours *before* the drive failure, which was real but unrelated.
+  2. **The engine-instance hang (intermittent, load/state-dependent).** In long-lived instances,
+     lookups that complete in **1–6 s per-process** (58 of them, ply 89–117, all measured) hung for
+     90+ s inside a walk that had already processed ~144 lookups of this game (and the grid's
+     workers, ~19,700 searches). Same lookups, fresh per-process engines: fast every time.
+- **How it hid:** the first stall was attributed to a "pathological monster position" (#36's
+  framing) — plausible because the game's endgame *looks* pathological, and disproven only by
+  direct measurement (the stuck lookups complete standalone in ~1 s). The drive failure the same
+  evening (real, separate — #36 incident) buried the signal further.
+- **How it was fixed:**
+  1. The searchmoves hang: **derive the played evaluation from the child position** — search the
+     position *after* the played move unrestricted at depth-1 (opponent to move), negate the score
+     and flip the WDL (mathematically the mover's evaluation; the derived row's PV reproduced the
+     game's actual continuation). Recorded with `derivedFromChild: true`. One ply of one game.
+  2. The instance hang: `analyze-games.mjs` worker engines became **replaceable handles**; every
+     search runs under `searchWithWatchdog` (exported): >**120 s** → the instance is closed, the
+     handle recreated from a fresh instance, and **the same lookup re-searched on fresh state**
+     (measured: 1–6 s per-process). Three consecutive timeouts surface the failure to the chunk's
+     error path instead of hanging for ever.
+  3. The 59 lookups were landed by a **one-lookup-per-process driver** (fresh process + fresh
+     engine per lookup, 75 s kill, per-row durable appends) — 58 completed in 1–6 s each; the last
+     one via the derivation. Cache complete: **0 missing lookups across all 750 games**.
+- **How it was verified:** the cache was re-diffed against the dataset (0 missing best-lookups);
+  the grid relaunched and **built sf18-d19 in 1.5 minutes** (78,753 searches, 1498 sides) purely
+  from the completed cache, and the 34th model was fitted (CRPS 2.0966, −4.63%).
+  `tests/calibration-watchdog.test.mjs` (4 tests: hang→recreate→retry lands; three consecutive
+  hangs give up cleanly; a healthy engine never fires the watchdog; the window is 120 s).
+  `tests/calibration-overnight.test.mjs` (the real-engine deadline race) passes 11/11 with the
+  change. #36's `--minutes` flag remains useful for genuinely long searches; the drive failure
+  (#36 incident) was real and separate.
+
+---
+
 ## 2027-01-01 — calibration grid: a pathological endgame position livelocked a cell (INCIDENT, recovered)
 
 ### 36. sf18-d19 could never finish: a depth-19 monster search restarts from zero every chunk
